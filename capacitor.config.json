@@ -1,6 +1,0 @@
-{
-  "appId": "ge.fishcast.app",
-  "appName": "FishCast AI",
-  "webDir": "www",
-  "server": { "androidScheme": "https" }
-}
