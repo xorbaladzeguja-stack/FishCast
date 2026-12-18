@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FishCast AI</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css">
+<style>
+:root{color-scheme:dark;--bg:#061321;--bg2:#0A1B2B;--card:#10283A;--card2:#142F43;--line:#1B4054;--green:#00D878;--green2:#20E889;--blue:#078BFF;--cyan:#35C8F5;--gold:#FFC34D;--text:#F2F7FC;--mute:#91A8B9;--err:#FF5B64}
+*{box-sizing:border-box;margin:0}
+body{background:radial-gradient(120% 50% at 50% -8%,#0f4060 0,var(--bg) 62%) fixed,var(--bg);color:var(--text);font:15px/1.45 "Noto Sans Georgian",sans-serif;padding:env(safe-area-inset-top) 0 calc(78px + env(safe-area-inset-bottom));overflow-wrap:anywhere}
+main{max-width:520px;margin:auto;padding:14px}
+h1{font-size:22px;font-weight:800;letter-spacing:.5px}h1 span,.logo span{color:var(--green)}
+h2{font-size:17px;margin:18px 0 8px}p,small{color:var(--mute)}small{display:block;font-size:12.5px}
+section{display:none}section.on{display:block;animation:in .35s ease}
+@keyframes in{from{opacity:0;transform:translateY(10px)}}
+button,input,a.btn{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:11px 14px;min-height:44px;transition:.2s}
+button,a.btn{cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button:active{transform:scale(.97)}button:focus-visible,input:focus-visible{outline:2px solid var(--cyan)}
+.primary{background:linear-gradient(135deg,var(--green),var(--green2));border:0;color:#03140c;font-weight:800;width:100%;padding:15px;box-shadow:0 8px 22px #00d87840}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}.row>*{flex:1}
+.chip{flex:0 0 auto;padding:8px 14px;min-height:38px}.chip.sel{background:var(--blue);border-color:var(--blue)}
+.panel,.pc,.tile{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:20px;box-shadow:0 10px 26px #0007;padding:14px;margin:10px 0}
+.top{display:flex;justify-content:space-between;align-items:center}.logo{font-size:23px;font-weight:800;display:flex;gap:8px;align-items:center}.ic{display:flex;gap:6px}.ic button{padding:8px;min-height:40px;min-width:40px;border-radius:50%}
+.pill{display:inline-block;background:var(--card);border:1px solid var(--line);border-radius:30px;padding:5px 12px;font-size:13px;margin:8px 0;color:var(--cyan)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tile{margin:0;text-align:center}.tile b{display:block;font-size:22px}
+.gauge{width:150px;height:150px;border-radius:50%;margin:6px auto;display:grid;place-content:center;text-align:center;background:radial-gradient(#10283A 62%,transparent 63%),conic-gradient(var(--c) calc(var(--v)*1%),var(--line) 0);box-shadow:0 0 30px color-mix(in srgb,var(--c) 30%,transparent);transition:.6s}.gauge b{font-size:40px;line-height:1}
+.hg{display:flex;gap:12px;align-items:center}.hg>.gauge{flex:0 0 150px;margin:0}.meta{display:grid;gap:5px;font-size:14px}
+.empty{text-align:center;padding:22px 10px;font-size:34px}.empty p{font-size:14px}
+.pc .ph{display:flex;gap:12px;align-items:center}.sc{font-size:30px;font-weight:800;min-width:46px;text-align:center}.mini{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0;font-size:13.5px}
+.pc .row button,.pc .row a{min-height:40px}
+#map{height:min(58vh,460px);min-height:300px;border-radius:20px;border:1px solid var(--line);background:var(--bg2)}
+#slot2 #map{height:calc(100dvh - 300px);min-height:340px}
+.dark{filter:invert(1) hue-rotate(180deg) brightness(.9) saturate(.8)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute);margin:8px 0}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
+.ring{display:none;width:110px;height:110px;margin:12px auto;border-radius:50%;border:2px solid var(--green);animation:pulse 1.6s ease-out infinite}.busy .ring{display:block}
+@keyframes pulse{from{box-shadow:0 0 0 0 #00d878aa}to{box-shadow:0 0 0 40px transparent;opacity:.4}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#msg{color:var(--cyan);margin:8px 0;min-height:22px}#msg.bad{color:var(--err)}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:2000;display:grid;grid-template-columns:repeat(6,1fr);background:#0A1B2Bf2;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:4px 4px env(safe-area-inset-bottom)}
+nav button{border:0;background:none;flex-direction:column;padding:6px 0;font-size:10.5px;color:var(--mute);min-height:52px;border-radius:12px}nav button b{font-size:19px;line-height:1.1}
+nav button.sel{color:var(--green);background:#00d8781c;box-shadow:inset 0 2px 0 var(--green)}
+.star{color:#FFC34D;font-size:30px;line-height:30px;text-align:center;text-shadow:0 0 8px #000}
+.bars{display:flex;align-items:flex-end;gap:2px;height:100px;margin-top:8px}.bars i{flex:1;border-radius:4px 4px 0 0;transition:height .5s}
+.band{display:grid;grid-template-columns:repeat(24,1fr);height:44px;gap:1px;border-radius:10px;overflow:hidden}.band i{display:block}.lab{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}
+.per{display:grid;grid-template-columns:1fr 1fr;gap:10px}.per div{background:var(--card2);border-radius:16px;padding:10px;border:1px solid var(--line);text-align:center}
+.kv{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:7px 0}a.primary{width:auto}
+.strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}.strip div{flex:0 0 64px;text-align:center;background:var(--card2);border-radius:14px;padding:8px 4px;font-size:13px}
+.day{display:grid;grid-template-columns:50px 34px 1fr auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.b{max-width:85%;padding:10px 13px;border-radius:16px;margin:8px 0}.b.me{margin-left:auto;background:var(--blue)}.b.bot{background:var(--card2);border:1px solid var(--line)}
+#msgs{min-height:200px;max-height:48vh;overflow-y:auto}
+.fc{display:flex;gap:12px;align-items:center;width:100%;text-align:left}.fc svg{flex:0 0 92px}
+
+[hidden]{display:none!important}
+.gauge{position:relative;width:200px;height:200px;background:radial-gradient(#10283A 63%,transparent 64%),conic-gradient(from 225deg,var(--c) calc(var(--v)*2.7deg),var(--line) 0 270deg,transparent 0)}
+.gauge::before{content:'🐟';position:absolute;top:17%;left:50%;transform:translateX(-50%);font-size:46px;opacity:.16}
+.gauge b{font-size:52px;position:relative}.gauge small{line-height:1.2}
+.lv{font-weight:700;border-radius:20px;padding:2px 14px;margin-top:4px;display:inline-block;position:relative}
+.hg{flex-direction:column;text-align:center;gap:10px}.hg>.gauge{flex:none;margin:4px auto}.meta{justify-items:center}
+.panel.hero{background:radial-gradient(circle at 50% 0,#1b4a66 0,var(--card2) 55%,var(--card))}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.mini2{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;padding:12px;font-size:22px}.mini2 b{display:block;font-size:19px;color:var(--green)}.mini2 small{font-size:12px}
+.tile{font-size:26px}.tile b{font-size:21px}.tile small{color:var(--cyan)}
+.hdr{display:flex;align-items:center;gap:10px;margin-bottom:8px}.hdr button{flex:0 0 44px;padding:0}.hdr h1{flex:1;text-align:center;font-size:18px;margin-right:44px}
+.rank{flex:0 0 34px;height:34px;border-radius:50%;display:grid;place-content:center;font-weight:800;background:var(--line);color:var(--text)}
+.r1{background:var(--gold);color:#3a2800}.r2{background:#C9D3DB;color:#1b2a36}.r3{background:#D08A52;color:#2c1500}
+.pc .ph{align-items:center}.sc2{margin-left:auto;text-align:center;line-height:1}.sc2 .sc{float:none;font-size:26px;display:block}
+.b5{display:flex;gap:2px;align-items:flex-end;height:18px;justify-content:center;margin-top:4px}.b5 i{width:5px;border-radius:2px}
+.pc strong{display:block}.pc .ph>div:nth-child(2){min-width:0}
+.skel{height:110px;background:linear-gradient(90deg,var(--card),var(--card2),var(--card));background-size:200% 100%;animation:sh 1.2s linear infinite}@keyframes sh{to{background-position:-200% 0}}
+#slot1{position:relative}
+#sprog{display:none;position:absolute;left:10px;right:10px;bottom:10px;z-index:1000;gap:12px;align-items:center;background:#0A1B2Bec;backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:18px;padding:10px 12px}
+.busy #sprog{display:flex}.pt{flex:1;min-width:0}.pt b{display:block}
+.pr{--p:0;flex:0 0 58px;height:58px;border-radius:50%;display:grid;place-content:center;font-size:13px;font-weight:700;background:radial-gradient(#0A1B2B 62%,transparent 63%),conic-gradient(var(--green) calc(var(--p)*1%),var(--line) 0)}
+#msg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;min-height:0}#msg:empty{display:none}
+details.panel summary{cursor:pointer;font-weight:700;min-height:30px}
+.mg{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
+.mt{flex-direction:column;align-items:flex-start;text-align:left;gap:4px;padding:16px;border-radius:20px;background:linear-gradient(160deg,var(--card2),var(--card));min-height:116px;justify-content:flex-start}.mt b{font-size:30px}.mt small{font-size:12px}
+#map{height:min(56vh,440px);min-height:340px}
+#radii{flex-wrap:nowrap}#radii .chip{flex:1;padding:8px 4px}.busy #msg{display:none}
+</style>
+</head>
+<body>
+<main>
+<section id="home" class="on">
+<header class="top"><div class="logo"><svg width="34" height="22" viewBox="0 0 120 60"><path d="M6 30C30 4 70 4 96 30 70 56 30 56 6 30Z" fill="#00D878"/><path d="M92 30 118 10v40Z" fill="#078BFF"/><circle cx="28" cy="26" r="4" fill="#061321"/></svg><div>FishCast <span>AI</span></div></div><div class="ic"><button data-go="menu" aria-label="შეტყობინებები">🔔</button><button data-go="menu" aria-label="პარამეტრები">⚙️</button></div></header>
+<div class="pill" id="hwhere">📍 GPS ჯერ არ არის ჩართული</div>
+<div class="panel hero" id="hgauge"></div><div class="tiles" id="htiles"></div>
+<div class="row"><button class="primary" id="hgo">📡 დაასკანერე სათევზაო ადგილები</button></div>
+<h2>საუკეთესო სათევზაო ადგილები</h2><div id="near"></div>
+<h2>უახლოესი ტბები და მდინარეები</h2><div id="nearest"></div>
+<div id="hnext"></div><div class="panel" id="htip"></div>
+</section>
+<section id="scan"><h1>SMART TERRITORY SCANNER</h1><div class="pill" id="where">GPS ჯერ არ არის ჩართული</div>
+<div class="row" id="radii"></div>
+<div id="slot1"><div id="map"></div><div id="sprog"><div class="pr"><span id="sppct">0%</span></div><div class="pt"><b id="sptxt">სკანირება…</b><small id="spcnt"></small></div><button id="cancel" hidden>■ გაუქმება</button></div></div><div class="legend"><span><i style="background:#00D878"></i>კარგი</span><span><i style="background:#FFC34D"></i>საშუალო</span><span><i style="background:#FF5B64"></i>დაბალი</span><span><i style="background:#078BFF"></i>შეუფასებელი</span><span>★ საუკეთესო</span></div>
+<div class="row"><button class="primary" id="go">📡 ჩემი ტერიტორიის სკანირება</button></div>
+<div id="msg" role="status"></div><div class="row"><button id="retry" hidden>↻ ხელახლა ცდა</button></div>
+<details class="panel"><summary>ადგილის ხელით არჩევა</summary><div class="row"><input id="coords" placeholder="კოორდინატები: 41.71, 44.79" style="min-width:0"><button id="manual">არჩევა</button></div><div class="row"><button id="pick">📍 ადგილი რუკაზე</button></div>
+<label class="row"><input type="checkbox" id="keep" style="flex:0 0 22px;min-height:22px"> შედეგები და მდებარეობა შეინახე ამ მოწყობილობაზე</label></details>
+<h2>აღმოჩენილი ადგილები</h2><div class="row" id="filters" style="flex-wrap:nowrap;overflow-x:auto"></div><div id="list"></div></section>
+<section id="mapv"><div class="row" style="flex-wrap:nowrap;overflow-x:auto" id="mfilters"></div>
+<div class="row"><button id="me">⌖ ჩემი ადგილი</button><button id="sat">🛰 სატელიტი</button></div><small id="hint"></small>
+<div id="slot2"></div><div class="legend"><span><i style="background:#00D878"></i>კარგი</span><span><i style="background:#FFC34D"></i>საშუალო</span><span><i style="background:#FF5B64"></i>დაბალი</span><span><i style="background:#078BFF"></i>შეუფასებელი</span><span>★ საუკეთესო</span></div></section>
+<section id="feed"><h1>კვების საათები</h1><div id="feedbox"></div></section>
+<section id="fdb"><h1>თევზების კატალოგი</h1><div class="row"><input id="fsearch" placeholder="ძებნა…" style="min-width:0"></div><div class="row" id="fchips" style="flex-wrap:nowrap;overflow-x:auto"></div><div id="flist"></div></section>
+<section id="menu"><h1>მენიუ</h1>
+<div class="mg">
+<button class="mt" data-go="act"><b>📊</b>თევზის აქტივობა<small>გრაფიკი და სახეობები</small></button>
+<button class="mt" data-go="wx"><b>⛅</b>ამინდი<small>24 საათი და 7 დღე</small></button>
+<button class="mt" data-go="chat"><b>💬</b>ასისტენტი<small>კითხვები ქართულად</small></button>
+<button class="mt" id="notif"><b>🔔</b>შეტყობინებები<small id="nmsg">გამორთულია · მუშაობს ღია აპში</small></button>
+<button class="mt" id="clear"><b>🗑</b>მონაცემების წაშლა<small>შენახული სკანირებები</small></button>
+<button class="mt" data-go="fdb"><b>🐟</b>თევზების კატალოგი<small>სეზონი და სატყუარა</small></button></div>
+<p><small>წყაროები: OpenStreetMap-ის ავტორები (Overpass API), Open-Meteo, Esri World Imagery. ქულა საორიენტაციო მოდელია და არა დაჭერის გარანტია.</small></p></section>
+<section id="act"><div class="hdr"><button data-go="menu" aria-label="უკან">←</button><h1>თევზის აქტივობა</h1></div><div id="actbox"></div></section>
+<section id="wx"><div class="hdr"><button data-go="menu" aria-label="უკან">←</button><h1>ამინდი</h1></div><div id="wxbox"></div></section>
+<section id="chat"><div class="hdr"><button data-go="menu" aria-label="უკან">←</button><h1>FISHCAST AI ASSISTANT</h1></div><small>წესებზე დაფუძნებული ასისტენტი აპის მონაცემებით. ეს AI მოდელი არ არის.</small>
+<div id="msgs"></div><div class="row" id="qs" style="flex-wrap:nowrap;overflow-x:auto"></div>
+<div class="row"><input id="q" placeholder="დასვი კითხვა…" style="min-width:0"><button class="primary" id="send" style="width:auto;flex:0 0 56px">➤</button></div></section>
+<section id="detail"><div class="hdr"><button data-go="scan" aria-label="უკან">←</button><h1>ადგილის დეტალები</h1></div><div id="info"></div></section>
+</main>
+<nav id="nav"></nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const SERVERS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let pos=null,radius=25,spots=[],filter='ყველა',ctrl=null,picking=false,map,cluster,overlay,base,satOn=false,stamp='';
+
+function go(id){
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('sel',b.dataset.go===id));
+  if(id==='mapv'&&map){map.invalidateSize();draw();}
+}
+[['home','⌂','მთავარი'],['scan','◎','სკანერი'],['feed','◷','კვება'],['mapv','⌖','რუკა']].forEach(([id,i,t])=>{
+  $('#nav').insertAdjacentHTML('beforeend',`<button data-go="${id}"><b>${i}</b>${t}</button>`);
+});
+document.addEventListener('click',e=>{
+  const g=e.target.closest('[data-go]');if(g)go(g.dataset.go);
+  const s=e.target.closest('[data-spot]');if(s){detail(spots[s.dataset.spot]);}
+});
+go('home');
+
+[5,10,25,50,100].forEach(r=>{
+  const b=document.createElement('button');b.className='chip'+(r===radius?' sel':'');b.textContent=r+' კმ';
+  b.onclick=()=>{radius=r;[...$('#radii').children].forEach(x=>x.classList.toggle('sel',x===b));draw();};
+  $('#radii').append(b);
+});
+
+if(window.L){
+  map=L.map('map').setView([42,43.5],7);
+  base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,className:'dark',attribution:'© OpenStreetMap'}).addTo(map);
+  const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri World Imagery'});
+  overlay=L.layerGroup().addTo(map);
+  cluster=L.markerClusterGroup?L.markerClusterGroup().addTo(map):L.layerGroup().addTo(map);
+  $('#sat').onclick=()=>{satOn=!satOn;map.removeLayer(satOn?base:sat);(satOn?sat:base).addTo(map);};
+  map.on('click',e=>{if(!picking)return;picking=false;$('#hint').textContent='';setPos(e.latlng.lat,e.latlng.lng);go('scan');scan();});
+}else $('#map').textContent='რუკა ვერ ჩაიტვირთა. შეამოწმე ინტერნეტი და გახსენი აპი თავიდან.';
+$('#me').onclick=()=>{if(pos&&map)map.setView(pos,12);else go('scan');};
+$('#pick').onclick=()=>{picking=true;$('#hint').textContent='შეეხე რუკას';go('mapv');};
+
+function say(t,bad){$('#msg').textContent=t;$('#msg').className=bad?'bad':'';}
+function setPos(a,o){pos=[a,o];$('#where').textContent=`არჩეული ადგილი: ${a.toFixed(4)}, ${o.toFixed(4)}`;draw();}
+
+async function locate(){
+  const opt={enableHighAccuracy:true,timeout:15000};
+  const cap=window.Capacitor?.isNativePlatform?.()&&window.Capacitor.Plugins?.Geolocation;
+  if(cap){try{await cap.requestPermissions();return (await cap.getCurrentPosition(opt)).coords;}catch(e){}}
+  if(!navigator.geolocation)throw Error('no gps');
+  return new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(p=>ok(p.coords),no,opt));
+}
+$('#go').onclick=async()=>{
+  say('ვადგენ ადგილმდებარეობას…');$('#go').disabled=true;
+  try{const c=await locate();setPos(c.latitude,c.longitude);}
+  catch(e){say('GPS ვერ მივიღე. ჩართე ნებართვა, ან შეიყვანე კოორდინატები ან აირჩიე ადგილი რუკაზე.',true);$('#go').disabled=false;return;}
+  $('#go').disabled=false;await scan();
+};
+$('#manual').onclick=()=>{
+  const m=$('#coords').value.match(/^\s*(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)\s*$/);
+  if(!m||Math.abs(m[1])>85||Math.abs(m[2])>180)return say('ჩაწერე ასე: 41.71, 44.79',true);
+  setPos(+m[1],+m[2]);scan();
+};
+
+function km(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742*Math.asin(Math.sqrt(x));}
+function tiles(){
+  const [a,o]=pos,dy=radius/111,dx=radius/(111*Math.cos(a*Math.PI/180)),n=Math.ceil(radius*2/50),out=[];
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+    const s=a-dy+2*dy*i/n,w=o-dx+2*dx*j/n,N=s+2*dy/n,E=w+2*dx/n;
+    if(km(a,o,Math.min(Math.max(a,s),N),Math.min(Math.max(o,w),E))<=radius)out.push([s,w,N,E].map(v=>v.toFixed(5)).join());
+  }
+  return out;
+}
+async function ask(box,signal){
+  const streams=radius<=25?`way[waterway=stream][name](${box});`:'';
+  const q=`[out:json][timeout:30];(way[natural=water](${box});relation[natural=water](${box});way[waterway=river](${box});${streams}way[natural=coastline](${box}););out tags center;`;
+  for(const url of SERVERS){
+    const c=new AbortController(),stop=()=>c.abort(),t=setTimeout(stop,40000);
+    signal.addEventListener('abort',stop);
+    try{
+      const r=await fetch(url,{method:'POST',body:new URLSearchParams({data:q}),signal:c.signal});
+      if(r.ok){const j=await r.json();if(!j.remark)return j.elements;}
+    }catch(e){}
+    finally{clearTimeout(t);signal.removeEventListener('abort',stop);}
+    if(signal.aborted)break;
+  }
+  throw Error('overpass');
+}
+function parse(el){
+  const t=el.tags||{},c=el.center;
+  if(!c||['wastewater','basin','pool'].includes(t.water))return;
+  const type=t.natural==='coastline'?'ზღვის სანაპირო':t.water==='reservoir'?'წყალსაცავი':t.waterway==='river'||t.water==='river'?'მდინარე':t.waterway==='stream'?'ნაკადული':t.water==='lake'?'ტბა':t.water==='pond'?'ტბორი':'სხვა წყალი';
+  const dist=km(pos[0],pos[1],c.lat,c.lon);
+  if(dist>radius)return;
+  return {id:el.type+'/'+el.id,name:t['name:ka']||t.name||'უსახელო წყალსატევი',named:!!(t['name:ka']||t.name),type,lat:c.lat,lon:c.lon,dist};
+}
+
+async function scan(){
+  ctrl?.abort();const mine=ctrl=new AbortController();
+  const key=`fc:${pos[0].toFixed(3)},${pos[1].toFixed(3)},${radius}`;
+  $('#retry').hidden=true;spots=[];show();
+  try{const c=JSON.parse(localStorage.getItem(key));if(c&&Date.now()-c.at<864e5){spots=c.spots;stamp=new Date(c.at).toLocaleString('ka-GE');say(`ნაპოვნია ${spots.length} (შენახული: ${stamp})`);show();try{await rate(mine.signal);say(`ნაპოვნია ${spots.length} (სია შენახულია: ${stamp})`);}catch(e){say('ამინდი ვერ ჩაიტვირთა: '+e.message,true);$('#retry').hidden=false;}return;}}catch(e){}
+  if(!navigator.onLine){$('#retry').hidden=false;return say('ინტერნეტი გათიშულია. ჩართე და დააჭირე „ხელახლა ცდას“.',true);}
+  const list=tiles(),found=new Map();let failed=0;
+  $('#scan').classList.add('busy');$('#cancel').hidden=false;
+  for(let i=0;i<list.length;i++){
+    say(`ვამუშავებ უბანს ${i+1}/${list.length} · ნაპოვნია ${found.size}`);
+    try{
+      for(const el of await ask(list[i],mine.signal)){
+        const p=parse(el);if(!p)continue;
+        const k=p.named?p.type+p.name:p.id;
+        if(!found.has(k)||found.get(k).dist>p.dist)found.set(k,p);
+      }
+    }catch(e){failed++;}
+    if(mine!==ctrl)return;
+    if(mine.signal.aborted)break;
+    spots=[...found.values()].sort((a,b)=>a.dist-b.dist);show();
+    if(i<list.length-1)await new Promise(r=>setTimeout(r,1500));
+    if(mine!==ctrl)return;
+    if(mine.signal.aborted)break;
+  }
+  let wx='';if(!mine.signal.aborted)try{await rate(mine.signal);}catch(e){wx=e.message;}
+  if(mine!==ctrl)return;
+  $('#scan').classList.remove('busy');$('#cancel').hidden=true;
+  stamp=new Date().toLocaleString('ka-GE');
+  if(mine.signal.aborted)return say(`გაუქმდა. ნაპოვნია ${spots.length}.`);
+  if(failed){$('#retry').hidden=false;return say(!navigator.onLine?'ინტერნეტი გათიშულია. ჩართე და სცადე ხელახლა.':`სერვერმა ${failed}/${list.length} უბანზე არ უპასუხა. შედეგი არასრულია (${spots.length}).`,true);}
+  if(wx){$('#retry').hidden=false;return say('წყლები ნაპოვნია, მაგრამ ამინდი ვერ ჩაიტვირთა: '+wx,true);}
+  say(spots.length?`ნაპოვნია ${spots.length} · ${stamp}`:'ამ რადიუსში ვერაფერი მოიძებნა. სცადე უფრო დიდი რადიუსი.');
+  if($('#keep').checked)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),spots},(k,v)=>k==='w'?undefined:v));}catch(e){}
+}
+addEventListener('offline',()=>{if($('#scan').classList.contains('busy'))say('ინტერნეტი გაითიშა. სკანირება შეფერხდება.',true);});
+addEventListener('online',()=>{if(!$('#retry').hidden)say('ინტერნეტი დაბრუნდა. დააჭირე „ხელახლა ცდას“.');});
+$('#cancel').onclick=()=>ctrl?.abort();
+$('#retry').onclick=()=>scan();
+$('#clear').onclick=e=>{try{Object.keys(localStorage).filter(k=>k.startsWith('fc:')).forEach(k=>localStorage.removeItem(k));$('#clear small').textContent='წაიშალა';}catch(x){}};
+
+const visible=()=>spots.map((p,i)=>[p,i]).filter(([p])=>filter==='ყველა'||p.type===filter);
+function show(){
+  const types=['ყველა',...new Set(spots.map(p=>p.type))];if(!types.includes(filter))filter='ყველა';
+  $('#filters').innerHTML=spots.length?types.map(t=>`<button class="chip${t===filter?' sel':''}" data-f="${t}">${t}</button>`).join(''):'';
+  $('#list').innerHTML=visible().slice(0,100).map(([p,i])=>card(p,i)).join('');
+  if(spots.length)$('#near').innerHTML=spots.slice(0,3).map(card).join('');
+  else $('#near').innerHTML='<p>ჯერ არაფერია. დაიწყე სკანირება.</p>';
+  draw();
+}
+$('#filters').onclick=e=>{if(e.target.dataset.f){filter=e.target.dataset.f;show();}};
+function draw(){
+  if(!map)return;overlay.clearLayers();cluster.clearLayers();
+  if(pos){
+    L.circle(pos,{radius:radius*1000,color:'#35C8F5',weight:1,fillOpacity:.04,interactive:false}).addTo(overlay);
+    L.circleMarker(pos,{radius:8,color:'#fff',fillColor:'#00D878',fillOpacity:1}).bindTooltip('შენ').addTo(overlay);
+  }
+  visible().forEach(([p],n)=>cluster.addLayer(n===0&&nowScore(p)!=null?L.marker([p.lat,p.lon],{icon:L.divIcon({className:'star',html:'★',iconSize:[30,30]})}).bindTooltip(esc(p.name)).on('click',()=>detail(p)):L.circleMarker([p.lat,p.lon],{radius:9,color:'#fff',weight:2,fillColor:color(nowScore(p)),fillOpacity:1}).bindTooltip(esc(p.name)).on('click',()=>detail(p))));
+}
+</script>
+<script src="fishing.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
