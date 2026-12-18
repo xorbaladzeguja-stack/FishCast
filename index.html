@@ -195,7 +195,7 @@ select{font:inherit;color:var(--text);background:var(--card2);border:1px solid v
 <div class="row"><button class="primary" id="go">📡 ჩემი ტერიტორიის სკანირება</button></div>
 <div id="msg" role="status"></div><div class="row"><button id="retry" hidden>↻ ხელახლა ცდა</button></div>
 <details class="panel"><summary>ადგილის ხელით არჩევა</summary><div class="row"><input id="coords" placeholder="კოორდინატები: 41.71, 44.79" style="min-width:0"><button id="manual">არჩევა</button></div><div class="row"><button id="pick">📍 ადგილი რუკაზე</button></div>
-<label class="row"><input type="checkbox" id="keep" style="flex:0 0 22px;min-height:22px"> შედეგები შეინახე ამ მოწყობილობაზე (სწრაფი გახსნა)</label></details>
+<label class="row"><input type="checkbox" id="keep" checked style="flex:0 0 22px;min-height:22px"> შედეგები შეინახე ამ მოწყობილობაზე (სწრაფი გახსნა)</label></details>
 <h2>აღმოჩენილი ადგილები</h2><div class="row" id="filters" style="flex-wrap:nowrap;overflow-x:auto"></div><div id="list"></div></section>
 <section id="mapv"><div class="row" style="flex-wrap:nowrap;overflow-x:auto" id="mfilters"></div>
 <div class="row"><button id="me">⌖ ჩემი ადგილი</button><button id="sat">🛰 სატელიტი</button></div>
@@ -220,7 +220,7 @@ select{font:inherit;color:var(--text);background:var(--card2);border:1px solid v
 <div class="row"><input id="q" placeholder="დასვი კითხვა…" style="min-width:0"><button class="primary" id="send" style="width:auto;flex:0 0 56px">➤</button></div></section>
 <section id="study"><div class="hdr"><button data-go="scan" aria-label="უკან">←</button><h1>წყალსატევის შესწავლა</h1></div>
 <div id="sthead"></div><div id="slot3"></div>
-<div class="legend"><span><i style="background:#00D878"></i>მწვანე — მაღალი პერსპექტივა</span><span><i style="background:#FFC34D"></i>ყვითელი — საშუალო</span><span><i style="background:#FF5B64"></i>წითელი — დაბალი</span><span><i style="background:#078BFF"></i>ლურჯი — მონაცემით დადასტურებული ღრმა მონაკვეთი</span></div>
+<div class="legend"><span><i style="background:#00D878"></i>75+ ძალიან პერსპექტიული</span><span><i style="background:#9BE564"></i>60–74 კარგი</span><span><i style="background:#FFC34D"></i>45–59 საშუალო</span><span><i style="background:#FF9A3D"></i>&lt;45 ნაკლებად პერსპექტიული</span><span><i style="background:#FF5B64"></i>სახიფათო (კაშხალი/ნაგებობა)</span><span><i style="background:#078BFF"></i>მონაცემით დადასტურებული სიღრმე</span></div>
 <div id="stbody"></div></section>
 <section id="detail"><div class="hdr"><button data-go="scan" aria-label="უკან">←</button><h1>ადგილის დეტალები</h1></div><div id="info"></div></section>
 <section id="mine"><div class="hdr"><button id="minebk" aria-label="უკან">←</button><h1>ჩემი ადგილები</h1></div><div class="pill" id="minecount"></div><div id="minelist"></div></section>
@@ -261,7 +261,50 @@ select{font:inherit;color:var(--text);background:var(--card2);border:1px solid v
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
 <script>
 const $=s=>document.querySelector(s);
-const SERVERS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const SERVERS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.openstreetmap.fr/api/interpreter'];
+window.FCX=window.FCX||{};
+class NetErr extends Error{}
+/* უსაფრთხო JSON: Overpass/Nominatim ხშირად აბრუნებს XML/HTML შეცდომას — აპი აღარ ითიშება */
+async function safeJSON(r){
+  const t=await r.text(),s=t.trimStart();
+  if(s[0]!=='{'&&s[0]!=='[')throw new NetErr(/timed out|rate_limit|too many|runtime error|dispatcher/i.test(t)?'სერვერი გადატვირთულია':'სერვერმა არასწორი პასუხი დააბრუნა');
+  let j;try{j=JSON.parse(t);}catch(e){throw new NetErr('სერვერმა არასწორი პასუხი დააბრუნა');}
+  if(j&&!Array.isArray(j)&&j.remark&&/error|timed out|rate/i.test(j.remark)&&!(j.elements&&j.elements.length))throw new NetErr('სერვერი გადატვირთულია');
+  return j;
+}
+const friendly=e=>!navigator.onLine?'ინტერნეტი არ არის':!e?'მონაცემების ჩატვირთვა ვერ მოხერხდა':e.message==='aborted'?'შეჩერდა':e.name==='AbortError'?'დრო ამოიწურა':e instanceof NetErr?e.message:e instanceof TypeError?'სერვერი მიუწვდომელია':(e.message&&/^[\u10A0-\u10FF]/.test(e.message))?e.message:'მონაცემების ჩატვირთვა ვერ მოხერხდა';
+/* ჩვეულებრივი JSON მოთხოვნა: დროის ლიმიტი + ხელახალი ცდა */
+async function fj(url,o){o=o||{};let last;
+  for(let a=0;a<(o.tries||2);a++){const c=new AbortController(),t=setTimeout(()=>c.abort(),o.timeout||15000);
+    try{const r=await fetch(url,{signal:c.signal});if(!r.ok){const e=new NetErr('სერვერის შეცდომა '+r.status);e.retry=r.status===429||r.status>=500;throw e;}return await safeJSON(r);}
+    catch(e){last=e;if(e.retry===false)throw e;}finally{clearTimeout(t);}
+    await sleep(900*(a+1));}
+  throw last;}
+/* Overpass: რამდენიმე სარკე, ქეში, სერვერის დროებითი გამორთვა შეცდომის შემდეგ, დროის ლიმიტი */
+const OC=new Map(),OBAD=new Map();
+async function ovpCore(q,signal,tries){
+  const c=OC.get(q);if(c&&Date.now()-c.t<6e5)return c.d;
+  let last;
+  for(let round=0;round<(tries||2);round++){
+    const now=Date.now(),ok=SERVERS.filter(s=>(OBAD.get(s)||0)<=now),order=(ok.length?ok:SERVERS.slice()).sort(()=>Math.random()-.5);
+    for(const s of order){
+      if(signal&&signal.aborted)throw Error('aborted');
+      const ac=new AbortController(),t=setTimeout(()=>ac.abort(),28000),on=()=>ac.abort();signal&&signal.addEventListener('abort',on);
+      try{
+        const r=await fetch(s,{method:'POST',body:new URLSearchParams({data:q}),signal:ac.signal});
+        if(!r.ok){if(r.status===429||r.status>=500)OBAD.set(s,Date.now()+60000);throw new NetErr('სერვერის შეცდომა '+r.status);}
+        const el=(await safeJSON(r)).elements||[];OC.set(q,{t:Date.now(),d:el});return el;
+      }catch(e){last=e;if(signal&&signal.aborted)throw Error('aborted');OBAD.set(s,Date.now()+30000);}
+      finally{clearTimeout(t);signal&&signal.removeEventListener('abort',on);}
+    }
+    if(round<(tries||2)-1)await sleep(1200*(round+1),signal);
+  }
+  throw last||new NetErr('სერვერი მიუწვდომელია');
+}
+/* სკანირების ეტაპები */
+const STG=['წყალსატევის ამოცნობა','გეოგრაფიული მონაცემები','ამინდის მონაცემები','თევზის სახეობების ანალიზი','სათევზაო წერტილების შეფასება','საბოლოო შედეგი'];
+function setStage(n){const e=$('#stages');if(!e)return;e.innerHTML=STG.map((t,i)=>`<small style="flex:1 1 45%;margin:0;color:${i<n-1?'var(--green)':i===n-1?'var(--cyan)':'var(--mute)'}">${i<n-1?'✔':i===n-1?'⏳':'○'} ${i+1}. ${t}</small>`).join('');}
+$('#sprog').insertAdjacentHTML('afterend','<div id="stages" class="row" style="gap:2px 8px;margin:4px 0"></div>');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const tip=p=>`<b>${esc(p.name)}</b><br>${p.type} · ${p.dist.toFixed(1)} კმ`;
 let pos=null,radius=25,spots=[],filter='ყველა',ctrl=null,picking=false,map,cluster,overlay,base,satOn=false,stamp='';
@@ -288,15 +331,16 @@ go('home');
 });
 
 if(window.L){
-  map=L.map('map').setView([42,43.5],7);
-  base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,className:'dark',attribution:'© OpenStreetMap'}).addTo(map);
+  map=L.map('map',{preferCanvas:true,wheelDebounceTime:50}).setView([42,43.5],7);
+  base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,className:'dark',attribution:'© OpenStreetMap',updateWhenIdle:true,updateWhenZooming:false,keepBuffer:3}).addTo(map);
+  let tErr=0;base.on('tileerror',()=>{if(++tErr===6&&typeof toast==='function')toast('რუკის სერვერი დროებით მიუწვდომელია. დანარჩენი აპი მუშაობს.');});base.on('load',()=>{tErr=0;});
   const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri World Imagery'});
   overlay=L.layerGroup().addTo(map);
-  cluster=L.markerClusterGroup?L.markerClusterGroup().addTo(map):L.layerGroup().addTo(map);
+  cluster=L.markerClusterGroup?L.markerClusterGroup({chunkedLoading:true,maxClusterRadius:60,disableClusteringAtZoom:14,removeOutsideVisibleBounds:true}).addTo(map):L.layerGroup().addTo(map);
   $('#sat').onclick=()=>{satOn=!satOn;map.removeLayer(satOn?base:sat);(satOn?sat:base).addTo(map);};
   map.on('click',e=>{if(!picking){mapTap(e);return;}picking=false;$('#hint').textContent='';setPos(e.latlng.lat,e.latlng.lng);go('scan');scan();});
 }else $('#map').textContent='რუკა ვერ ჩაიტვირთა. შეამოწმე ინტერნეტი და გახსენი აპი თავიდან.';
-$('#me').onclick=()=>{if(pos&&map)map.setView(pos,12);else go('scan');};
+$('#me').onclick=async()=>{try{const c=await locate();setPos(c.latitude,c.longitude);if(map)map.setView([c.latitude,c.longitude],13);}catch(e){if(pos&&map)map.setView(pos,12);else if(typeof toast==='function')toast('GPS ვერ მივიღე. შეამოწმე ნებართვა.');}};
 $('#pick').onclick=()=>{picking=true;$('#hint').textContent='შეეხე რუკას';go('mapv');};
 
 function say(t,bad){$('#msg').textContent=t;$('#msg').className=bad?'bad':'';}
@@ -346,24 +390,7 @@ function prog(txt){
 }
 
 // Overpass: hedged request (2nd server starts if the 1st is slow), 2 rounds with back-off
-function hedge(q,signal){
-  return new Promise((resolve,reject)=>{
-    const cs=[],ts=[];let fails=0,started=0,over=false;
-    const end=(fn,v)=>{if(over)return;over=true;ts.forEach(clearTimeout);cs.forEach(c=>c.abort());signal.removeEventListener('abort',onAbort);fn(v);};
-    const onAbort=()=>end(reject,Error('aborted'));
-    if(signal.aborted)return reject(Error('aborted'));
-    signal.addEventListener('abort',onAbort);
-    const launch=()=>{
-      if(over||started>=SERVERS.length)return;
-      const url=SERVERS[started++],c=new AbortController();cs.push(c);ts.push(setTimeout(()=>c.abort(),45000));
-      fetch(url,{method:'POST',body:new URLSearchParams({data:q}),signal:c.signal})
-        .then(async r=>{if(!r.ok)throw Error('http '+r.status);const j=await r.json();if(j.remark)throw Error('remark');return j.elements||[];})
-        .then(el=>end(resolve,el))
-        .catch(e=>{if(over)return;fails++;if(fails>=SERVERS.length)end(reject,e);else launch();});
-    };
-    launch();ts.push(setTimeout(launch,9000));
-  });
-}
+function hedge(q,signal){return ovpCore(q,signal,2);}
 async function ask(box,signal){
   const w=`(${box})`,small=radius<=25;
   const q='[out:json][timeout:40];('
@@ -372,11 +399,7 @@ async function ask(box,signal){
     +(small?`way[natural=water][!name][water=pond]${w};`:'')
     +`way[waterway=river][name]${w};`+(small?`way[waterway=stream][name]${w};`:'')
     +`way[natural=coastline]${w};);out tags center qt;`;
-  let last;
-  for(let round=0;round<2;round++){
-    try{return await hedge(q,signal);}catch(e){last=e;if(signal.aborted)break;await sleep(1500*(round+1),signal);}
-  }
-  throw last||Error('overpass');
+  return ovpCore(q,signal,1);
 }
 function parse(el){
   const t=el.tags||{},c=el.center;
@@ -431,6 +454,13 @@ async function refreshWx(){
   }finally{if(mine===ctrl){busy(false);show();}}
 }
 
+async function altScan(sig){const [a,o]=pos,dy=radius/111,dx=radius/(111*Math.cos(a*Math.PI/180)),vb=`${(o-dx).toFixed(4)},${(a+dy).toFixed(4)},${(o+dx).toFixed(4)},${(a-dy).toFixed(4)}`,out=new Map();
+  for(const w of['lake','river','reservoir']){if(sig.aborted)break;
+    try{const j=await fj(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=40&bounded=1&accept-language=ka,en&viewbox=${vb}&q=${w}`,{tries:1});
+      for(const x of j){const d=km(a,o,+x.lat,+x.lon);if(d>radius||!/water|waterway/.test(x.class+' '+x.type))continue;
+        out.set(x.osm_type+x.osm_id,{id:x.osm_type+'/'+x.osm_id,name:x.name||'უსახელო წყალსატევი',named:!!x.name,type:(x.type==='river'||x.class==='waterway')?'მდინარე':x.type==='reservoir'?'წყალსაცავი':'ტბა',lat:+x.lat,lon:+x.lon,dist:d});}}catch(e){}
+    await sleep(1100,sig);}
+  return[...out.values()];}
 async function scan(force){
   if(!pos)return;
   ctrl?.abort();const mine=ctrl=new AbortController(),sig=mine.signal,own=()=>mine===ctrl;
@@ -451,7 +481,7 @@ async function scan(force){
   const list=tiles(),found=new Map();let failed=0,next=0;P.t=list.length;
   const wx=curWx=makeWx(sig,!!force,()=>{prog();showSoon();});
   const key=p=>p.type==='ზღვის სანაპირო'?'c'+p.lat.toFixed(1)+p.lon.toFixed(1):p.named?p.type+p.name:p.id;
-  prog('ვეძებ წყალსატევებს…');
+  prog('ვეძებ წყალსატევებს…');setStage(1);
   async function worker(){
     while(!sig.aborted&&next<list.length){
       const i=next++;
@@ -462,24 +492,29 @@ async function scan(force){
         }
       }catch(e){if(!sig.aborted)failed++;}
       if(sig.aborted||!own())return;
-      P.td++;
+      P.td++;if(P.td===1)setStage(2);
       spots=[...found.values()].sort((a,b)=>a.dist-b.dist);
       wx.feed();rank();
       say(`ნაპოვნია ${found.size} წყალსატევი…`);
       prog(`ვეძებ წყალსატევებს · უბანი ${P.td}/${P.t}`);showSoon();
     }
   }
-  await Promise.all([worker(),worker()]);
+  await Promise.all([worker(),worker(),worker()]);
   if(!own())return;
-  if(!sig.aborted){prog('ვიღებ ამინდს…');await wx.finish();}
+  let alt='';
+  if(!sig.aborted&&!found.size&&failed){say('მთავარი სერვერები მიუწვდომელია. ვცდილობ ალტერნატიულ წყაროს…');
+    try{for(const p of await altScan(sig))found.set(key(p),p);}catch(e){}
+    if(found.size){spots=[...found.values()].sort((a,b)=>a.dist-b.dist);failed=0;alt=' · ალტერნატიული წყარო (შეზღუდული სიზუსტე)';wx.feed();}}
   if(!own())return;
-  busy(false);stamp=new Date().toLocaleString('ka-GE');scanAt=Date.now();show();
+  if(!sig.aborted){setStage(3);prog('ვიღებ ამინდს…');await wx.finish();setStage(4);rank();setStage(5);}
+  if(!own())return;
+  busy(false);setStage(7);stamp=new Date().toLocaleString('ka-GE');scanAt=Date.now();show();
   const rated=spots.filter(p=>p.wr===wx.run).length;
   if(sig.aborted){$('#retry').hidden=false;lastErr='შეჩერდა';return say(`შეჩერდა. ნაპოვნია ${spots.length}, შემოწმებულია ${rated}.`);}
-  if(!failed&&keepOn())cacheWrite(pos,radius,spots);
+  if(!failed&&!alt&&keepOn())cacheWrite(pos,radius,spots);
   if(failed){$('#retry').hidden=false;lastErr='არასრული სკანირება';return say(!navigator.onLine?'ინტერნეტი გათიშულია. ჩართე და სცადე ხელახლა.':`სერვერმა ${failed}/${list.length} უბანზე არ უპასუხა. შედეგი არასრულია (${spots.length}).`,true);}
   if(wx.err){$('#retry').hidden=false;lastErr=wx.err;return say('წყლები ნაპოვნია, მაგრამ ამინდი ვერ ჩაიტვირთა: '+wx.err,true);}
-  say(spots.length?`ნაპოვნია ${spots.length} · შემოწმებულია ${rated} · ${stamp}`:'ამ რადიუსში ვერაფერი მოიძებნა. სცადე უფრო დიდი რადიუსი.');
+  say(spots.length?`ნაპოვნია ${spots.length} · შემოწმებულია ${rated} · ${stamp}${alt}`:'ამ რადიუსში ვერაფერი მოიძებნა. სცადე უფრო დიდი რადიუსი.');
 }
 addEventListener('offline',()=>{if($('#scan').classList.contains('busy'))say('ინტერნეტი გაითიშა. სკანირება შეფერხდება.',true);});
 addEventListener('online',()=>{if(!$('#retry').hidden)say('ინტერნეტი დაბრუნდა. დააჭირე „ხელახლა ცდას“.');});
@@ -497,13 +532,15 @@ function show(){
   draw();
 }
 $('#filters').onclick=e=>{if(e.target.dataset.f){filter=e.target.dataset.f;show();}};
-function draw(){
+let _dt=0;function draw(){clearTimeout(_dt);_dt=setTimeout(_drawNow,150);}
+const pop=p=>`<b>${esc(p.name)}</b><br>${esc(p.type)} · ${p.dist.toFixed(1)} კმ<br><button data-study="${esc(p.id)}" style="margin-top:6px">🔍 წყალსატევის შესწავლა</button> <button data-sid="${esc(p.id)}">📋 დეტალები</button>`;
+function _drawNow(){
   if(!map)return;overlay.clearLayers();cluster.clearLayers();
   if(pos){
     L.circle(pos,{radius:radius*1000,color:'#35C8F5',weight:1,fillOpacity:.04,interactive:false}).addTo(overlay);
     L.circleMarker(pos,{radius:8,color:'#fff',fillColor:'#00D878',fillOpacity:1,bubblingMouseEvents:false}).bindTooltip('შენ').addTo(overlay);
   }
-  const arr=visible().map(([p],n)=>n===0&&nowScore(p)!=null?L.marker([p.lat,p.lon],{icon:L.divIcon({className:'star',html:'★',iconSize:[30,30]})}).bindTooltip(tip(p)).on('click',()=>detail(p)):L.circleMarker([p.lat,p.lon],{radius:9,color:'#fff',weight:2,fillColor:color(nowScore(p)),fillOpacity:1,bubblingMouseEvents:false}).bindTooltip(tip(p)).on('click',()=>detail(p)));
+  const arr=visible().slice(0,400).map(([p],n)=>n===0&&nowScore(p)!=null?L.marker([p.lat,p.lon],{icon:L.divIcon({className:'star',html:'★',iconSize:[30,30]})}).bindPopup(pop(p)):L.circleMarker([p.lat,p.lon],{radius:9,color:'#fff',weight:2,fillColor:color(nowScore(p)),fillOpacity:1,bubblingMouseEvents:false}).bindPopup(pop(p)));
   if(cluster.addLayers)cluster.addLayers(arr);else arr.forEach(m=>cluster.addLayer(m));
 }
 </script>
@@ -544,7 +581,7 @@ async function getJSON(url,signal,tries=3){
     signal?.addEventListener('abort',stop);
     try{
       const r=await fetch(url,{signal:c.signal});
-      if(r.ok)return await r.json();
+      if(r.ok)return await safeJSON(r);
       const e=Error(r.status===429?'ამინდის სერვერის ლიმიტი ამოიწურა':'ამინდის სერვერის შეცდომა '+r.status);e.retry=r.status===429||r.status>=500;throw e;
     }catch(e){
       last=e.name==='AbortError'?Error('დრო ამოიწურა'):e instanceof TypeError?Error('ინტერნეტი არ არის ან სერვერი მიუწვდომელია'):e;
@@ -574,7 +611,7 @@ function makeWx(sig,force,tick){
       all.push(weather(batch.map(c=>({lat:c.lat,lon:c.lon})),sig,3).then(res=>{
         const at=new Date().toLocaleTimeString('ka-GE');
         batch.forEach((c,i)=>{if(res[i]&&res[i].current){const d={w:res[i],at,t:Date.now()};data.set(c.k,d);wxMem.set(c.k,d);}});
-      }).catch(e=>{if(!sig.aborted)err=e.message;}).finally(()=>{active--;if(assign())rank();tick&&tick();pump();}));
+      }).catch(e=>{if(!sig.aborted)err=friendly(e);}).finally(()=>{active--;if(assign())rank();tick&&tick();pump();}));
     }
   }
   return {run,get err(){return err;},
@@ -629,7 +666,7 @@ async function detail(p){
       try{p.sea=(await getJSON(`https://marine-api.open-meteo.com/v1/marine?latitude=${p.lat}&longitude=${p.lon}&current=sea_surface_temperature`)).current.sea_surface_temperature;}catch(e){p.sea=null;}
     }
     if(current===p)render();
-  }catch(e){if(current===p){$('#info').insertAdjacentHTML('afterbegin',`<p>ამინდი ვერ ჩაიტვირთა (${esc(e.message)}).</p><button id="again">ხელახლა ცდა</button>`);}}
+  }catch(e){if(current===p){$('#info').insertAdjacentHTML('afterbegin',`<p>ამინდი ვერ ჩაიტვირთა (${esc(friendly(e))}).</p><button id="again">ხელახლა ცდა</button>`);}}
 }
 document.addEventListener('click',e=>{
   const f=e.target.closest('[data-fish]');
@@ -716,7 +753,7 @@ render=function(){
 };
 async function loadHere(a,o){
   hereErr='';here={name:'თქვენი მდებარეობა',type:'GPS წერტილი',lat:a,lon:o,dist:0};dash();
-  try{[here.w]=await weather([here]);here.at=new Date().toLocaleTimeString('ka-GE');}catch(e){hereErr=e.message;}
+  try{[here.w]=await weather([here]);here.at=new Date().toLocaleTimeString('ka-GE');}catch(e){hereErr=friendly(e);}
   dash();render();
 }
 const _sp=setPos;
@@ -927,7 +964,7 @@ document.addEventListener('touchcancel',()=>{ptrOff();if(pulling){armed=pulling=
 async function refreshHere(){
   hereErr='';
   if(!here)return loadHere(pos[0],pos[1]);
-  try{const [w]=await weather([here]);here.w=w;here.at=new Date().toLocaleTimeString('ka-GE');}catch(e){hereErr=e.message;}
+  try{const [w]=await weather([here]);here.w=w;here.at=new Date().toLocaleTimeString('ka-GE');}catch(e){hereErr=friendly(e);}
   dash();render();
 }
 async function refreshAll(){
@@ -947,7 +984,7 @@ async function doRefresh(){
   PTR.classList.add('snap','spin');PTR.classList.remove('done');ptrPos(TH);PTX.textContent='მონაცემები ახლდება...';
   let ok=true,msg='განახლებულია';
   try{await refreshAll();if(lastErr){ok=false;msg='ნაწილობრივ განახლდა';}}
-  catch(e){ok=false;msg=e&&e.message?e.message:'განახლება ვერ მოხერხდა';}
+  catch(e){ok=false;msg=e?friendly(e):'განახლება ვერ მოხერხდა';}
   await sleep(Math.max(0,800-(Date.now()-t0)));
   PTR.classList.remove('spin');PTR.classList.add('done');PTX.textContent=(ok?'✓ ':'⚠️ ')+msg;
   await sleep(1300);ptrHide();await sleep(350);refreshing=false;
@@ -1322,13 +1359,13 @@ function scoreCand(c){
 }
 function rankC(){
   if(!ST)return;
-  ST.cands.forEach(c=>{c.sc=scoreCand(c);});
+  ST.cands.forEach(c=>{c.sc=scoreCand(c);c.rel=relOf(c);c.danger=c.kind==='struct'&&/კაშხალ|ჯებირ|წყალსაგდებ|სლუზ/.test(c.label||'');});
   ST.sorted=ST.cands.slice().sort((a,b)=>(b.sc.s??-1)-(a.sc.s??-1)||b.sc.st-a.sc.st);
   const top=[];
-  for(const c of ST.sorted){if(top.length>=5)break;if(top.every(t=>km(t.lat,t.lon,c.lat,c.lon)>0.15))top.push(c);}
+  ST.sorted.forEach((c,i)=>{c.no=i+1;});for(const c of ST.sorted){if(c.danger)continue;if(top.length>=5)break;if(top.every(t=>km(t.lat,t.lon,c.lat,c.lon)>0.15))top.push(c);}
   ST.top=top;
 }
-const ptColor=c=>c.kind==='deep'?'#078BFF':c.sc.s==null?'#91A8B9':color(c.sc.s);
+const ptColor=c=>c.danger?'#FF5B64':c.kind==='deep'?'#078BFF':c.sc.s==null?'#91A8B9':c.sc.s>=75?'#00D878':c.sc.s>=60?'#9BE564':c.sc.s>=45?'#FFC34D':'#FF9A3D';
 const reasonsTop=(c,n)=>{
   const f=c.sc.f.slice(),pos=f.filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   return (pos.length?pos:f.sort((a,b)=>a[1]-b[1])).slice(0,n);
@@ -1337,7 +1374,8 @@ const reasonsTop=(c,n)=>{
 // ---- ქსელი და მთავარი პროცესი ----
 function fetchGeom(p,kind,W,sig){
   const [ty,id]=p.id.split('/');let q;
-  if(kind==='coast')q=`[out:json][timeout:50];way[natural=coastline](around:${W*1000},${p.lat},${p.lon});out geom;`;
+  if(!/^(way|relation)$/.test(ty)&&kind!=='coast'){const R=Math.min(W*1000,800);q=`[out:json][timeout:50];(way[natural=water](around:${R},${p.lat},${p.lon});relation[natural=water](around:${R},${p.lat},${p.lon});way[waterway~"^(river|stream|canal)$"](around:${R},${p.lat},${p.lon}););out geom tags;`;}
+  else if(kind==='coast')q=`[out:json][timeout:50];way[natural=coastline](around:${W*1000},${p.lat},${p.lon});out geom;`;
   else if(kind==='river'&&ty==='way')q=`[out:json][timeout:50];(way(${id});way[waterway~"^(river|stream|canal)$"](around:${W*1000},${p.lat},${p.lon}););out geom tags;`;
   else q=`[out:json][timeout:60];${ty}(${id});out geom tags;`;
   return hedge(q,sig);
@@ -1347,6 +1385,30 @@ function featQuery(X){
   const wl=X.mode==='river'&&X.kind==='river'?'':`way[waterway~"^(river|stream|canal)$"]${b};`;
   return `[out:json][timeout:50];(${wl}way[waterway~"^(dam|weir)$"]${b};node[waterway~"^(dam|weir|waterfall)$"]${b};way[man_made~"^(dam|pier|groyne|breakwater)$"]${b};node[man_made~"^(pier|groyne)$"]${b};nwr[leisure~"^(fishing|slipway)$"]${b};way[highway][bridge]["bridge"!="no"]${b};node[depth]${b};node[maxdepth]${b};way[depth]${b};);out geom tags;`;
 }
+const DATAK=['deep','fishing','mouth','struct','slip','outflow'];
+/* მონაცემების სანდოობა (%) — ცალკეა სათევზაო ქულისგან: ითვლის მხოლოდ რა მონაცემზეა დაფუძნებული წერტილი */
+function relOf(c){const I=(ST.X&&ST.X.info)||{};let r=30;if(ST.w)r+=25;if(DATAK.includes(c.kind))r+=20;else if(['bend','headland','cove','island'].includes(c.kind))r+=10;
+  if(c.kind==='deep'||(I.deep&&I.deep.length))r+=15;if(ST.cond&&(ST.cond.q!=null||ST.cond.sea!=null))r+=5;if(ST.warn.length)r-=10;return Math.max(10,Math.min(100,r));}
+function spOf(c){const o=fish,r=[];for(let k=0;k<FISH.length;k++){if(!DB[k].w.includes(ST.wt))continue;fish=k;try{const s=scoreCand(c).s;if(s!=null)r.push([k,s]);}catch(e){}}fish=o;return r.sort((a,b)=>b[1]-a[1]).slice(0,3);}
+async function condFor(sig){const p=ST.p,la=p.lat.toFixed(3),lo=p.lon.toFixed(3),o={};
+  if(ST.wt==='მდინარე'){try{const j=await getJSON(`https://flood-api.open-meteo.com/v1/flood?latitude=${la}&longitude=${lo}&daily=river_discharge&past_days=1&forecast_days=2`,sig,2),d=(j.daily&&j.daily.river_discharge)||[];if(d[1]!=null){o.q=d[1];o.q0=d[0];}}catch(e){}}
+  if(ST.wt==='ზღვა'){try{const j=await getJSON(`https://marine-api.open-meteo.com/v1/marine?latitude=${la}&longitude=${lo}&current=sea_surface_temperature`,sig,2);if(j.current&&j.current.sea_surface_temperature!=null)o.sea=j.current.sea_surface_temperature;}catch(e){}}
+  return o;}
+function wxPanel(){const S=ST,w=S.w;if(!w)return '<p class="bad2">⚠️ ამინდი მიუწვდომელია — სათევზაო ქულა არ დაითვალა.</p>';
+  const i=nowIndex(w),h=w.hourly,c=w.current,NA='<span style="color:var(--mute)">მიუწვდომელია</span>',
+  d=n=>h.pressure_msl[i]!=null&&h.pressure_msl[i-n]!=null?h.pressure_msl[i]-h.pressure_msl[i-n]:null,
+  f=(x,u)=>x==null||Number.isNaN(x)?NA:(Math.round(x*10)/10)+u,sg=x=>x==null?NA:(x>0?'+':'')+x.toFixed(1),
+  r=score(w,i),W=win(w),cd=S.cond||{},row=(a,v)=>`<div class="kv"><span>${a}</span><span style="text-align:right">${v}</span></div>`;
+  return `<h2>⛅ პირობები — ${esc(S.p.name)}</h2><div class="panel">`+row('წნევა',f(h.pressure_msl[i],' hPa'))+row('წნევის ცვლილება (3 / 24 სთ)',sg(d(3))+' / '+sg(d(24))+' hPa')+row('ჰაერის ტემპერატურა',f(c.temperature_2m,' °C'))+row('ქარი',f(c.wind_speed_10m,' მ/წმ'))+row('ნალექი',f(h.precipitation[i],' მმ'))
+  +row('წყლის ტემპერატურა',cd.sea!=null?f(cd.sea,' °C'):NA)+row('წყლის დონე / ხარჯი',cd.q!=null?'≈'+cd.q.toFixed(1)+' მ³/წმ <small>მოდელური, არა გაზომილი</small>':NA)+row('დინების სიჩქარე',NA)
+  +row('🎣 თევზის აქტივობა · '+esc(FISH[fish][0]),r?`<b style="color:${color(r.s)}">${r.s}/100 · ${level(r.s)}</b>`:NA)+row('🍽 კვების საათები',W?W.day+' '+W.txt:NA)+row('🪱 სატყუარა',esc(DB[fish].bait))+`</div>`;}
+const SCK='fc_scans',lsr=()=>{try{const a=JSON.parse(localStorage.getItem(SCK)||'[]');return Array.isArray(a)?a:[];}catch(e){return[];}};
+function saveScan(name){const S=ST;if(!S||S.busy||!S.top.length)return toast('ჯერ დაასრულე სკანირება');
+  const a=lsr();a.unshift({id:String(Date.now()),pid:S.p.id,pname:S.p.name,kind:S.wt,name:name||S.p.name,at:Date.now(),fish:FISH[fish][0],best:S.top[0].sc.s,pts:S.sorted.slice(0,30).map(c=>({lat:+c.lat.toFixed(5),lon:+c.lon.toFixed(5),l:c.label,s:c.sc.s,r:c.rel,k:c.kind}))});
+  try{localStorage.setItem(SCK,JSON.stringify(a.slice(0,30)));toast('✓ სკანირება შენახულია');}catch(e){toast('შენახვა ვერ მოხერხდა: მეხსიერება სავსეა');}stRender();}
+function savedPanel(){const S=ST,a=lsr().filter(x=>x.pid===S.p.id&&x.kind===S.wt),cur=S.top[0]&&S.top[0].sc.s;
+  return `<h2>💾 სკანირების შენახვა და შედარება</h2><div class="panel"><div class="row" style="flex-wrap:nowrap"><input id="scname" placeholder="სახელი (არჩევითი)" maxlength="50" style="min-width:0"><button class="primary" data-scsave="1" style="width:auto;flex:0 0 auto">💾 შენახვა</button></div>`
+  +(a.length?a.map(x=>{const d=cur!=null&&x.best!=null?cur-x.best:null;return `<div class="kv"><span>${esc(x.name)}<small>${new Date(x.at).toLocaleString('ka-GE')} · ${esc(x.fish)} · საუკეთესო ${x.best==null?'—':x.best}${d!=null?' · ახლა '+(d>0?'+':'')+d:''}</small></span><span><button data-scmap="${x.id}" aria-label="რუკაზე">🗺</button><button data-scdel="${x.id}" aria-label="წაშლა">🗑</button></span></div>`;}).join('')+'<small>შედარება ითვალისწინებს ამინდის სხვაობასაც — ქულა დროსთან ერთად იცვლება.</small>':'<small>ამ წყალსატევზე შენახული სკანირება ჯერ არ არის. ტბისა და მდინარის შენახული სკანირებები ცალკეა.</small>')+`</div>`;}
 async function startStudy(p,wkm){
   if(stCtrl)stCtrl.abort();
   const ctrl=stCtrl=new AbortController(),sig=ctrl.signal,cur=()=>ctrl===stCtrl&&ST&&ST.p===p;
@@ -1354,25 +1416,32 @@ async function startStudy(p,wkm){
   ST={p,kind,W,wt:wtOf(p),busy:true,step:'ვიღებ წყალსატევის გეომეტრიას…',cands:[],top:[],sorted:[],w:p.w||null,err:'',warn:[],X:null,fitted:false};
   go('study');stRender();stDraw(false);
   const wxP=(p.w?Promise.resolve(p.w):weather([p],sig,3).then(r=>{p.w=r[0];p.at=new Date().toLocaleTimeString('ka-GE');return r[0];}))
-    .then(w=>{if(cur())ST.w=w;}).catch(e=>{if(cur()&&!sig.aborted)ST.warn.push('ამინდი ვერ ჩაიტვირთა: '+e.message);});
+    .then(w=>{if(cur())ST.w=w;}).catch(e=>{if(cur()&&!sig.aborted)ST.warn.push('ამინდი ვერ ჩაიტვირთა: '+friendly(e));});
+  ST.pct=0;ST.cond={};
+  const stp=(n,t)=>{if(cur()){ST.pct=n;ST.step=t;stRender();}};
   try{
+    stp(15,'ვიღებ გეოგრაფიულ მონაცემებს…'); /* 0–15%: ტიპის ამოცნობა დასრულდა */
     const els=await fetchGeom(p,kind,W,sig);if(!cur())return;
-    ST.step='ვაანალიზებ სანაპიროს ფორმას…';stRender();
+    stp(30,'ვაანალიზებ ნაპირის ფორმასა და რელიეფს…');
     const X=stage1(p,kind,W,els,pos);
     if(X.fail)throw Error(X.fail);
-    ST.step='ვეძებ შენაკადებს, კუნძულებს, ნაგებობებსა და სიღრმის მონაცემებს…';ST.X=X;stRender();
+    ST.X=X;stDraw(true);stp(45,'ვიღებ ამინდისა და წნევის მონაცემებს…');
+    await wxP;if(!cur())return;
+    stp(60,'ვაანალიზებ წყლის პირობებს…');
+    ST.cond=await condFor(sig);if(!cur())return;
+    if(ST.wt==='მდინარე'&&ST.cond.q==null)ST.warn.push('წყლის დონე/ხარჯი მიუწვდომელია — ანალიზი გრძელდება ამ მონაცემის გარეშე.');
+    stp(75,'ვეძებ შენაკადებს, ნაგებობებს, სიღრმის მონაცემებს და ვაფასებ წერტილებს…');
     let feats=[];
-    try{feats=await hedge(featQuery(X),sig);}catch(e){if(sig.aborted)return;ST.warn.push('შენაკადების, ნაგებობებისა და სიღრმის მონაცემები ვერ ჩაიტვირთა — შედეგი არასრულია.');}
+    try{feats=await hedge(featQuery(X),sig);}catch(e){if(sig.aborted)return;ST.warn.push('შენაკადების, ნაგებობებისა და სიღრმის მონაცემები მიუწვდომელია — შედეგი არასრულია.');}
     if(!cur())return;
     stage2(X,feats);ST.cands=X.cands;
-    ST.step='ვიღებ ამინდს…';stRender();
-    await wxP;if(!cur())return;
+    stp(90,'ვამზადებ შედეგებს და ვათავსებ რუკაზე…');
   }catch(e){
     if(sig.aborted||!cur())return;
-    ST.err=!navigator.onLine?'ინტერნეტი გათიშულია':(e.message==='aborted'?'შეჩერდა':'მონაცემების ჩატვირთვა ვერ მოხერხდა: '+e.message);
+    ST.err=!navigator.onLine?'ინტერნეტი გათიშულია':(e.message==='aborted'?'შეჩერდა':'მონაცემების ჩატვირთვა ვერ მოხერხდა: '+friendly(e));
   }
   if(!cur())return;
-  ST.busy=false;rankC();stDraw(true);stRender();
+  ST.pct=100;ST.busy=false;rankC();stDraw(true);stRender();
 }
 
 // ---- რუკა ----
@@ -1391,7 +1460,7 @@ function stDraw(fit){
   if(!S.busy&&S.sorted.length){
     const topIds=new Set(S.top.map(c=>c.id));
     S.sorted.forEach(c=>{
-      if(topIds.has(c.id))return;
+      if(topIds.has(c.id)||S.all===false)return;
       L.circleMarker([c.lat,c.lon],{radius:6,color:'#fff',weight:1.5,fillColor:ptColor(c),fillOpacity:.9,bubblingMouseEvents:false})
         .bindTooltip(`${esc(c.label)} · ${c.sc.s??'—'}`).on('click',()=>openPt(c.id)).addTo(stLayer);
     });
@@ -1401,6 +1470,7 @@ function stDraw(fit){
       all.push([c.lat,c.lon]);
     });
   }
+  if(S.cmp)S.cmp.pts.forEach(q=>L.circleMarker([q.lat,q.lon],{radius:5,color:'#fff',weight:1,dashArray:'2 3',fillColor:'#91A8B9',fillOpacity:.5}).bindTooltip(`წინა სკანირება: ${esc(q.l)} · ${q.s==null?'—':q.s}`).addTo(stLayer));
   if(fit&&!S.fitted&&all.length){S.fitted=true;try{map.fitBounds(L.latLngBounds(all).pad(.1),{maxZoom:16});}catch(e){}}
 }
 
@@ -1410,21 +1480,23 @@ function cardPt(c,n){
   const col=ptColor(c);
   return `<div class="pc"><div class="ph"><div class="rank r${n<4?n:0}">${n}</div><div><strong>${esc(c.label)}</strong><small>${c.kind==='deep'?'💙 მონაცემით დადასტურებული · ':''}${fmtC(c.lat,c.lon)}</small></div><div class="sc2"><b class="sc" style="color:${col}">${fmtT(c.sc.s)}</b></div></div>
   <div class="rs">${reasonsTop(c,3).map(r=>`<div>${r[1]>0?'▲':r[1]<0?'▼':'•'} ${esc(r[0])}</div>`).join('')}</div>
-  <div class="row"><button data-pt="${c.id}">დეტალები</button><a class="btn" target="_blank" rel="noopener" href="${navURL(c)}">🧭 ნავიგაცია</a><button data-ptmap="${c.id}" aria-label="რუკაზე">🗺</button></div></div>`;
+  <div class="mini"><span>№${c.no}</span><span>📊 სანდოობა ${c.rel}%</span></div><small>🐟 ${spOf(c).map(([k,s])=>esc(FISH[k][0])+' '+s).join(', ')||'—'} · 🪱 ${esc(DB[fish].bait)}</small>
+  <div class="row"><button data-pt="${c.id}">ადგილის დეტალები</button><button data-ptsave="${c.id}">⭐ შენახვა</button><a class="btn" target="_blank" rel="noopener" href="${navURL(c)}">🧭 ნავიგაცია</a><button data-ptmap="${c.id}" aria-label="რუკაზე">🗺</button><button data-ptre="1">↻ ხელახლა შესწავლა</button></div></div>`;
 }
 function stRender(){
   const S=ST;if(!S)return;
   const p=S.p,w=S.w,X=S.X,I=X&&X.info;
   $('#sthead').innerHTML=`<h2 style="margin-top:6px">${esc(p.name)}</h2><small>${p.type}${p.dist!=null?' · '+p.dist.toFixed(1)+' კმ':''}${X&&X.clipNote?' · '+X.clipNote:''}</small>
   ${S.kind!=='lake'?`<div class="row" style="flex-wrap:nowrap;overflow-x:auto"><small style="flex:0 0 auto">მონაკვეთი:</small>${[1,3,5,10].map(v=>`<button class="chip${v===S.W?' sel':''}" data-stw="${v}">±${v} კმ</button>`).join('')}</div>`:''}
-  ${picker()}`;
+  ${picker()}<div class="row"><button data-stgps="1">⌖ GPS</button></div>`;
   let b='';
-  if(S.busy)b+=`<div class="panel"><b>⏳ ${esc(S.step)}</b><small>OpenStreetMap Overpass · Open-Meteo</small><div class="row"><button id="stcancel">■ შეჩერება</button></div></div>${SK}`;
+  if(S.busy)b+=`<div class="panel"><b>⏳ ${S.pct||0}% · ${esc(S.step)}</b><div style="height:8px;border-radius:5px;background:var(--line);overflow:hidden;margin:8px 0"><div style="height:100%;width:${S.pct||0}%;background:var(--green);transition:width .3s"></div></div><small>OpenStreetMap Overpass · Open-Meteo</small><div class="row"><button id="stcancel">■ შეჩერება</button></div></div>${SK}`;
   if(S.err)b+=`<div class="panel"><b>⚠️ ${esc(S.err)}</b><div class="row"><button id="stretry">↻ ხელახლა ცდა</button></div></div>`;
   S.warn.forEach(t=>{b+=`<p class="bad2">⚠️ ${esc(t)}</p>`;});
   if(!S.busy&&!S.err){
     const W=w&&win(w);
     if(S.top.length){
+      b+=wxPanel()+`<div class="row"><button class="chip${S.all===false?'':' sel'}" data-stall="1">🗺 ყველა წერტილი</button><button class="chip${S.all===false?' sel':''}" data-stall="0">🏆 მხოლოდ საუკეთესო</button></div>`;
       b+=`<h2>🏆 საუკეთესო ${S.top.length} წერტილი</h2><small>${FISH[fish][0]}${W?' · საუკეთესო დრო: '+W.day+' '+W.txt:''}${w?'':' · ამინდის გარეშე — ქულა არ არის'}</small>`+S.top.map((c,i)=>cardPt(c,i+1)).join('');
     }else b+='<div class="empty">🌊<p>ამ წყალსატევზე წერტილი ვერ გამოვავლინე.</p></div>';
   }
@@ -1443,6 +1515,7 @@ function stRender(){
       +row('ამინდი',w?'Open-Meteo'+(p.at?' · '+p.at:''):'✖ ვერ ჩაიტვირთა',!!w)
       +`</div>`;
   }
+  if(!S.busy&&!S.err&&S.top.length)b+=savedPanel();
   b+=note+'<p><small>წერტილები გამოვლენილია OpenStreetMap-ის გეომეტრიიდან და ზოგადი წესებიდან. სიღრმე, ფსკერი და დინება გამოყენებულია მხოლოდ იქ, სადაც ასეთი მონაცემი არსებობს. ქულა არ არის თევზის არსებობის ან დაჭერის გარანტია.</small></p>';
   $('#stbody').innerHTML=b;
 }
@@ -1452,12 +1525,21 @@ function openPt(id){
   const f=c.sc.f.slice().sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
   $('#ptbox').innerHTML=`<div class="sh-grab"></div><h2>${i>=0?'#'+(i+1)+' · ':''}${esc(c.label)}</h2><small>${esc(ST.p.name)} · ${esc(KIND[c.kind].l)}</small>
   ${s!=null?`<div class="gauge" style="--v:${s};--c:${col};width:170px;height:170px"><b>${s}</b><small>/ 100</small><small class="lv" style="background:${col}33;color:${col}">${c.kind==='deep'?'ღრმა · ':''}${level(s)}</small></div>`:'<p>ამინდის გარეშე ქულა ვერ დაითვალა.</p>'}
+  <div class="kv"><span>📊 მონაცემების სანდოობა</span><span><b>${c.rel}%</b></span></div><small>სანდოობა ცალკეა სათევზაო ქულისგან: ის აჩვენებს, რამდენად რეალურ მონაცემებზეა დაფუძნებული წერტილი (OSM გეომეტრია, ამინდი, ობიექტები, სიღრმე), და არა დაჭერის შანსს.</small>
+  ${c.danger?'<p class="bad2">⚠️ სახიფათო: კაშხალი/ჰიდრონაგებობა — რეკომენდებულ ადგილებში არ შედის.</p>':''}
+  <div class="kv"><span>№ / ტიპი</span><span>${c.no} · ${esc(KIND[c.kind].l)}</span></div>
+  <div class="kv"><span>🐟 შესაფერისი სახეობები</span><span style="text-align:right">${spOf(c).map(([k,s])=>esc(FISH[k][0])+' '+s).join('<br>')||'—'}</span></div>
+  <div class="kv"><span>🪱 სატყუარა</span><span style="text-align:right">${esc(DB[fish].bait)}</span></div>
+  <div class="kv"><span>🎣 მონტაჟი</span><span style="text-align:right">${esc((window.RIGT&&window.RIGT[fish])||'მონაცემი არ არის')}</span></div>
+  <div class="kv"><span>🕒 საუკეთესო დრო</span><span>${(()=>{const W=ST.w&&win(ST.w);return W?W.day+' '+W.txt:'მიუწვდომელია';})()}</span></div>
+  <div class="kv"><span>🚶 მისასვლელი</span><span style="text-align:right">${c.kind==='slip'||c.kind==='fishing'?'OSM-ში აღნიშნულია':'მონაცემი არ არის — ადგილზე შეამოწმე'}</span></div>
   <small>ქულა = 55% ამინდი, დრო, სეზონი (${c.sc.w==null?'—':c.sc.w}/100) + 45% წერტილის ტიპი და ადგილმდებარეობა (${c.sc.p}/100)</small>
   <h2>რატომ ეს წერტილი</h2>${f.map(x=>`<div>${x[1]>0?'▲':x[1]<0?'▼':'•'} ${esc(x[0])}${x[1]?` (${x[1]>0?'+':''}${x[1]})`:''}</div>`).join('')}
   <h2>მონაცემთა საფუძველი</h2>${c.src.map(x=>`<div>• ${esc(x)}</div>`).join('')}
   <div class="kv"><span>GPS</span><span>${fmtC(c.lat,c.lon)}</span></div>
   <div class="row"><a class="btn primary" target="_blank" rel="noopener" href="${navURL(c)}">🧭 ნავიგაცია</a></div>
   <div class="row"><button data-ptsave="${c.id}">⭐ შენახვა</button><button data-ptcopy="${c.id}">📋 კოორდინატები</button><button data-ptmap="${c.id}">🗺 რუკაზე</button></div>
+  <div class="row"><button data-ptre="1">↻ ამ წერტილის ხელახლა შესწავლა</button></div>
   <p><small>ქულა საორიენტაციო მოდელია და არა დაჭერის გარანტია.</small></p>
   <div class="row"><button data-ptx="1">დახურვა</button></div>`;
   $('#ptsheet').hidden=false;
@@ -1468,7 +1550,7 @@ function focusPt(c){closePt();if(map){map.setView([c.lat,c.lon],Math.max(map.get
 document.addEventListener('click',e=>{
   const t=e.target;let b;
   if((b=t.closest('[data-study]'))){
-    const id=b.dataset.study,q=spots.find(x=>x.id===id)||(current&&current.id===id?current:null);
+    const id=b.dataset.study,q=spots.find(x=>x.id===id)||(current&&current.id===id?current:null)||window.FCX[id];
     if(q)startStudy(q);return;
   }
   if((b=t.closest('[data-sm]'))){setMode(b.dataset.sm);return;}
@@ -1489,6 +1571,12 @@ document.addEventListener('click',e=>{
     try{navigator.clipboard.writeText(txt).then(()=>toast('✓ დაკოპირდა: '+txt),()=>toast(txt));}catch(x){toast(txt);}
     return;
   }
+  if(t.closest('[data-ptre]')){if(ST){closePt();ST.p.w=null;startStudy(ST.p,ST.W);}return;}
+  if((b=t.closest('[data-stall]'))){if(ST){ST.all=b.dataset.stall==='1';stDraw(false);stRender();}return;}
+  if(t.closest('[data-stgps]')){locate().then(c=>{pos=[c.latitude,c.longitude];if(map)map.setView(pos,15);stDraw(false);}).catch(()=>toast('GPS ვერ მივიღე. შეამოწმე ნებართვა.'));return;}
+  if(t.closest('[data-scsave]')){saveScan(($('#scname')||{}).value?$('#scname').value.trim():'');return;}
+  if((b=t.closest('[data-scmap]'))){const x=lsr().find(y=>y.id===b.dataset.scmap);if(x&&ST){ST.cmp=x;stDraw(false);toast('წინა სკანირება ნაჩვენებია რუკაზე');}return;}
+  if((b=t.closest('[data-scdel]'))){try{localStorage.setItem(SCK,JSON.stringify(lsr().filter(y=>y.id!==b.dataset.scdel)));}catch(x){}if(ST&&ST.cmp&&ST.cmp.id===b.dataset.scdel)ST.cmp=null;stDraw(false);stRender();return;}
   if(t.closest('[data-ptx]'))closePt();
 });
 
@@ -1554,6 +1642,7 @@ reply=function(q){
   }
   return _rp(q);
 };
+window.fcStudy=p=>startStudy(p);
 //__TEST__
 })();
 </script>
@@ -1601,7 +1690,7 @@ document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g
 async function aiAsk(t){const p=typeof best==='function'?best():null,w=p?.w;
  const ctx={place:p?{name:p.name,type:p.type,lat:p.lat,lon:p.lon}:null,weather:w?.current||null,fish:FISH[fish]?.[0]};
  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:t,context:ctx})});
- if(!r.ok)throw Error(r.status);const j=await r.json();if(!j.answer)throw Error('empty');return j.answer;}
+ if(!r.ok)throw Error(r.status);const j=await safeJSON(r);if(!j.answer)throw Error('empty');return j.answer;}
 async function ask1(t){t=t.trim();if(!t)return;bub('me',t);$('#q').value='';
  if(!AI_URL){bub('bot',reply(t));return;}
  bub('bot','…');const el=$('#msgs').lastElementChild;
@@ -1616,36 +1705,53 @@ function ntype(c,t,ex){ex=ex||{};const w=ex.water||'';
  if(t==='river'||w==='river')return'მდინარე';if(t==='stream')return'ნაკადული';if(t==='canal')return'არხი';
  if(w==='reservoir'||t==='reservoir')return'წყალსაცავი';if(w==='pond'||t==='pond')return'ტბორი';if(w==='lake'||t==='lake')return'ტბა';
  if(/bay|sea|coast/.test(t))return'ზღვა/ყურე';return WT.test(c+' '+t)?'წყალსატევი':'სხვა ადგილი';}
+const mapEl=x=>{const t=x.tags||{},c=x.center||x;return{name:t['name:ka']||t.name||t['name:en'],full:'',type:ntype(t.waterway?'waterway':'natural',t.waterway||t.water||(t.landuse==='reservoir'?'reservoir':'water'),t),water:true,lat:c.lat,lon:c.lon,oid:x.type+'/'+x.id};};
+const ALIAS={mtkvari:'მტკვარი',kura:'მტკვარი',aragvi:'არაგვი',rioni:'რიონი',enguri:'ენგური',alazani:'ალაზანი',iori:'იორი',khrami:'ხრამი',liakhvi:'ლიახვი',ksani:'ქსანი',tergi:'თერგი',kvirila:'ყვირილა',tskhenistskali:'ცხენისწყალი',bazaleti:'ბაზალეთი',jinvali:'ჟინვალი',zhinvali:'ჟინვალი','tbilisi sea':'თბილისის ზღვა',lisi:'ლისი',paravani:'ფარავანი',tabatskuri:'ტაბაწყური',kumisi:'კუმისი',ritsa:'რიწა',paliastomi:'ფალიასტომი',madatapa:'მადატაფა',algeti:'ალგეთი',mashavera:'მაშავერა',chorokhi:'ჭოროხი',kintrishi:'ყინტრიში',supsa:'სუფსა',natanebi:'ნატანები',shaori:'შაორი',lajanuri:'ლაჯანური',khanistskali:'ხანისწყალი',tedzami:'თეძამი',didi:'დიდი'};
+const TW=/\b(river|lake|reservoir|canal|stream|pond)\b|მდინარე|მდ\.|ტბა|წყალსაცავი|არხი|ტბორი|ნაკადული/gi;
+function core(v){return v.toLowerCase().replace(TW,' ').replace(/\s+/g,' ').trim();}
+function variants(q){const out=new Set([q.trim()]),c=core(q);for(const k in ALIAS)if(c.includes(k))out.add(ALIAS[k]);return[...out];}
 async function fetchNom(q){
- let u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15&extratags=1&polygon_geojson=1&polygon_threshold=0.0005&accept-language=ka,en&q='+encodeURIComponent(q);
- if(pos)u+=`&viewbox=${pos[1]-2},${pos[0]+2},${pos[1]+2},${pos[0]-2}`;
- const r=await fetch(u);if(!r.ok)throw Error('HTTP '+r.status);
- return(await r.json()).map(x=>({name:x.name||x.display_name.split(',')[0],full:x.display_name,type:ntype(x.class,x.type,x.extratags),water:WT.test(x.class+' '+x.type)||!!(x.extratags&&x.extratags.water),lat:+x.lat,lon:+x.lon,g:x.geojson}));}
+ const base='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15&extratags=1&polygon_geojson=1&polygon_threshold=0.0005&accept-language=ka,en&q='+encodeURIComponent(q);
+ let vb='';if(pos)vb=`&viewbox=${pos[1]-2},${pos[0]+2},${pos[1]+2},${pos[0]-2}`;
+ const map1=j=>j.map(x=>({name:x.name||x.display_name.split(',')[0],full:x.display_name,type:ntype(x.class,x.type,x.extratags),water:WT.test(x.class+' '+x.type)||!!(x.extratags&&x.extratags.water),lat:+x.lat,lon:+x.lon,g:x.geojson,oid:(x.osm_type&&x.osm_id)?x.osm_type+'/'+x.osm_id:''}));
+ let l=map1(await fj(base+'&countrycodes=ge'+vb));
+ if(!l.length)l=map1(await fj(base+vb));
+ return l;}
 async function fetchOvp(q){
- if(!pos)return[];
- const e=q.replace(/[\\^$.*+?()[\]{}|"]/g,'\\$&'),a=`(around:100000,${pos[0]},${pos[1]})`;let body='';
- for(const k of['name','name:ka','name:en']){const n=`["${k}"~"${e}",i]`;body+=`nwr${a}["natural"="water"]${n};nwr${a}["waterway"~"^(river|stream|canal)$"]${n};nwr${a}["water"~"^(reservoir|lake|pond)$"]${n};`;}
- const d='[out:json][timeout:25];('+body+');out tags center 40;';
- for(const s of SERVERS){try{const r=await fetch(s,{method:'POST',body:new URLSearchParams({data:d})});if(!r.ok)continue;const j=await r.json();
-  return j.elements.filter(x=>x.center||x.lat).map(x=>{const t=x.tags||{},c=x.center||x;return{name:t['name:ka']||t.name||t['name:en'],full:'',type:ntype(t.waterway?'waterway':'natural',t.waterway||t.water||'water',t),water:true,lat:c.lat,lon:c.lon};});}catch(e){}}
- return[];}
+ const e=q.replace(/[\\^$.*+?()[\]{}|"]/g,'\\$&'),a=pos?`(around:100000,${pos[0]},${pos[1]})`:'(41.0,40.0,43.6,46.8)';let body='';
+ for(const k of['name','name:ka','name:en']){const n=`["${k}"~"${e}",i]`;body+=`nwr${a}["natural"="water"]${n};nwr${a}["waterway"~"^(river|stream|canal)$"]${n};nwr${a}["water"~"^(reservoir|lake|pond)$"]${n};nwr${a}["landuse"="reservoir"]${n};`;}
+ return(await ovpCore('[out:json][timeout:25];('+body+');out tags center 40;',null,1)).filter(x=>(x.center||x.lat)&&x.tags).map(mapEl).filter(x=>x.name);}
+async function fetchNear(la,lo){const a=`(around:25000,${la},${lo})`;
+ return(await ovpCore(`[out:json][timeout:25];(nwr${a}[natural=water][name];nwr${a}[waterway=river][name];nwr${a}[landuse=reservoir][name];);out tags center 60;`,null,1)).filter(x=>x.center||x.lat).map(mapEl);}
 const isFav=x=>ld(FK).some(f=>fk(f)===fk(x));
 function toggleFav(x){let a=ld(FK);if(isFav(x))a=a.filter(f=>fk(f)!==fk(x));else a.unshift({name:x.name,type:x.type,lat:x.lat,lon:x.lon,full:x.full||''});sv(FK,a.slice(0,50));}
-function rows(list,R,open,fav){R._l=list;
- R.innerHTML=list.map((x,i)=>{const d=dk(x.lat,x.lon);return`<div class="panel" style="padding:10px;margin:6px 0"><div class="row" style="flex-wrap:nowrap;margin:0"><button data-o="${i}" style="flex:1;text-align:left;border:0;background:none;padding:0"><b>${esc(x.name)}</b><small>${esc(x.type)}${d!=null?' · '+d.toFixed(1)+' კმ':''} · ${x.lat.toFixed(4)}, ${x.lon.toFixed(4)}</small></button>${fav?`<button data-f="${i}" aria-label="რჩეულები" style="flex:0 0 44px;padding:0">${isFav(x)?'★':'☆'}</button>`:''}</div></div>`;}).join('');
- R.onclick=e=>{const o=e.target.closest('[data-o]'),f=e.target.closest('[data-f]');if(o)open(R._l[+o.dataset.o]);if(f){const x=R._l[+f.dataset.f];toggleFav(x);f.textContent=isFav(x)?'★':'☆';showFavs();}};}
+function thumb(lat,lon,z){const n=2**z,x=(lon+180)/360*n,la=lat*Math.PI/180,y=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n,xi=Math.floor(x),yi=Math.floor(y),x0=xi+(x-xi<.5?-1:0),y0=yi+(y-yi<.5?-1:0);let t='';
+ for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const ty=y0+dy;if(ty<0||ty>=n)continue;t+=`<img alt="" loading="lazy" src="https://tile.openstreetmap.org/${z}/${((x0+dx)%n+n)%n}/${ty}.png" style="position:absolute;left:${dx*256}px;top:${dy*256}px;width:256px;height:256px">`;}
+ return`<div class="mth" style="position:relative;height:110px;overflow:hidden;border-radius:12px;margin:8px 0"><div style="position:absolute;left:calc(50% - ${(x-x0)*256}px);top:${55-(y-y0)*256}px">${t}</div><div class="svpin"></div></div>`;}
+function mkP(x){const p={id:x.oid||'s/'+fk(x),name:x.name,named:true,type:x.type,lat:x.lat,lon:x.lon,dist:dk(x.lat,x.lon)};window.FCX[p.id]=p;return p;}
+function studyNow(x){const p=mkP(x);if(!pos)pos=[x.lat,x.lon];mapShow(x);if(window.fcStudy)window.fcStudy(p);else toast('შესწავლა ვერ გაიხსნა');}
+function rows(list,R,open,fav,th){R._l=list;
+ R.innerHTML=list.map((x,i)=>{const d=dk(x.lat,x.lon),loc=(x.full||'').split(',').slice(1,4).join(',').trim();return`<div class="panel" style="padding:10px;margin:6px 0"><div class="row" style="flex-wrap:nowrap;margin:0"><button data-o="${i}" style="flex:1;text-align:left;border:0;background:none;padding:0"><b>${esc(x.name)}</b><small>${esc(x.type)}${d!=null?' · '+d.toFixed(1)+' კმ':''} · ${x.lat.toFixed(4)}, ${x.lon.toFixed(4)}</small>${loc?`<small>📍 ${esc(loc)}</small>`:''}</button>${fav?`<button data-f="${i}" aria-label="რჩეულები" style="flex:0 0 44px;padding:0">${isFav(x)?'★':'☆'}</button>`:''}</div>${th&&i<8?thumb(x.lat,x.lon,/მდინარე|ნაკადული/.test(x.type)?12:13):''}${th?`<div class="row"><button data-o="${i}">📂 გახსნა</button><button class="primary" data-s="${i}" style="flex:2">🔍 წყალსატევის შესწავლა</button></div>`:''}</div>`;}).join('');
+ R.onclick=e=>{const o=e.target.closest('[data-o]'),f=e.target.closest('[data-f]'),s=e.target.closest('[data-s]');if(s)studyNow(R._l[+s.dataset.s]);else if(o)open(R._l[+o.dataset.o]);if(f){const x=R._l[+f.dataset.f];toggleFav(x);f.textContent=isFav(x)?'★':'☆';showFavs();}};}
 async function run(q,R,open,fav){
  q=q.trim();if(!q)return;
  const m=q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
  if(m){const a=+m[1],o=+m[2];if(Math.abs(a)>90||Math.abs(o)>180){R.innerHTML='<small>კოორდინატები არასწორია</small>';return;}R.innerHTML='';open({name:a.toFixed(4)+', '+o.toFixed(4),type:'წერტილი',lat:a,lon:o,coord:1});return;}
  R.innerHTML='<div class="pill">⏳ ვეძებ…</div>';
- const[a,b]=await Promise.allSettled([fetchNom(q),fetchOvp(q)]);
- if(a.status==='rejected'&&b.status==='rejected'){R.innerHTML='<div class="panel"><small>ძებნა ვერ მოხერხდა: სერვისი მიუწვდომელია ან ინტერნეტი არ არის.</small><button class="rt">↻ ხელახლა ცდა</button></div>';R.querySelector('.rt').onclick=()=>run(q,R,open,fav);return;}
- const seen=new Set(),list=[];
- for(const x of[...(a.value||[]),...(b.value||[])]){if(!x.name)continue;const k=x.name.toLowerCase()+'|'+x.type;if(seen.has(k))continue;seen.add(k);list.push(x);}
- list.sort((p,r)=>(r.water-p.water)||((dk(p.lat,p.lon)??1e9)-(dk(r.lat,r.lon)??1e9)));
- if(!list.length){R.innerHTML=`<p>„${esc(q)}“ ვერ მოიძებნა. სცადე სხვა დაწერილობა, ინგლისური სახელი ან კოორდინატები.</p>`;return;}
- if(open===openWater)addHist(q);rows(list.slice(0,20),R,open,fav);}
+  const vs=variants(q),oq=[...new Set(vs.map(v=>core(v).replace(/(ის|ი|ს)$/,'')).filter(v=>v.length>1))].slice(0,2);
+  const res=await Promise.allSettled([...vs.slice(0,2).map(fetchNom),...oq.map(fetchOvp)]);
+  if(res.every(r=>r.status==='rejected')){R.innerHTML=`<div class="panel"><small>ძებნა ვერ მოხერხდა: ${esc(friendly(res[0].reason))}. სცადე ცოტა ხანში.</small><button class="rt">↻ ხელახლა ცდა</button></div>`;R.querySelector('.rt').onclick=()=>run(q,R,open,fav);return;}
+  const seen=new Set();let list=[],note='';
+  for(const r of res)if(r.value)for(const x of r.value){if(!x.name)continue;const k=x.name.toLowerCase()+'|'+x.type+'|'+x.lat.toFixed(2)+x.lon.toFixed(2);if(seen.has(k))continue;seen.add(k);list.push(x);}
+  if(list.some(x=>x.water))list=list.filter(x=>x.water);
+  else if(list.length){const c=list[0];try{const near=await fetchNear(c.lat,c.lon);if(near.length){list=near;note='წყალსატევები: '+c.name+' · 25 კმ-ის რადიუსში';}}catch(e){}}
+  list.sort((p,r)=>(r.water-p.water)||((dk(p.lat,p.lon)??1e9)-(dk(r.lat,r.lon)??1e9)));
+  if(!list.length){R.innerHTML=`<p>„${esc(q)}“ ვერ მოიძებნა. სცადე სხვა დაწერილობა, ინგლისური სახელი ან კოორდინატები.</p>`;return;}
+  if(open===openWater)addHist(q);
+  const types=['ყველა',...new Set(list.map(x=>x.type))];let cur='ყველა';R.onclick=null;
+  R.innerHTML=(note?`<small>${esc(note)}</small>`:'')+(types.length>2?'<div class="row" style="flex-wrap:nowrap;overflow-x:auto">'+types.map(t=>`<button class="chip${t===cur?' sel':''}" data-t="${esc(t)}">${esc(t)}</button>`).join('')+'</div>':'')+'<div class="rl"></div>';
+  const L2=R.querySelector('.rl'),d2=()=>rows(list.filter(x=>cur==='ყველა'||x.type===cur).slice(0,25),L2,open,fav,open===openWater);
+  R.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{cur=b.dataset.t;R.querySelectorAll('[data-t]').forEach(c=>c.classList.toggle('sel',c===b));d2();});d2();}
 function addHist(q){let a=ld(HK).filter(x=>x!==q);a.unshift(q);sv(HK,a.slice(0,8));showHist();}
 function showHist(){const a=ld(HK),H=$('#shist');if(!H)return;H.innerHTML=a.length&&!$('#sq').value?'<div class="row" style="flex-wrap:wrap">'+a.map((x,i)=>`<button class="chip" data-h="${i}">🕘 ${esc(x)}</button>`).join('')+'<button class="chip" data-hc="1">🧹 გასუფთავება</button></div>':'';}
 function showFavs(){const a=ld(FK),F=$('#sfavs');if(!F)return;if(!a.length){F.innerHTML='';return;}F.innerHTML='<h2>⭐ რჩეულები</h2><div id="sfl"></div>';rows(a,$('#sfl'),openWater,true);}
@@ -1654,16 +1760,16 @@ $('#shist').onclick=e=>{const h=e.target.closest('[data-h]');if(h){const q=ld(HK
 let slay=null,lastX=null;
 function mapShow(x){if(!map||!window.L)return;lastX=x;if(!slay)slay=L.layerGroup().addTo(map);slay.clearLayers();let gl=null;
  if(x.g)try{gl=L.geoJSON(x.g,{style:{color:'#35C8F5',weight:4,fillOpacity:.25}}).addTo(slay);}catch(e){}
- L.marker([x.lat,x.lon]).bindPopup(esc(x.name)).addTo(slay);
+ L.marker([x.lat,x.lon]).bindPopup(`<b>${esc(x.name)}</b><br>${esc(x.type)}<br><button data-study="${esc(mkP(x).id)}" style="margin-top:6px">🔍 წყალსატევის შესწავლა</button>`).addTo(slay);
  if(pos){L.circleMarker(pos,{radius:7,color:'#00D878'}).bindPopup('შენი მდებარეობა').addTo(slay);L.polyline([pos,[x.lat,x.lon]],{color:'#FFC34D',dashArray:'6 6',weight:2}).addTo(slay);}
  const bd=gl&&gl.getBounds&&gl.getBounds();if(bd&&bd.isValid())map.fitBounds(bd,{maxZoom:14,padding:[20,20]});else map.setView([x.lat,x.lon],13);}
 const kv=(a,b)=>`<div class="kv"><span>${a}</span><span>${b}</span></div>`;
 function xi(p,x,place){const d=dk(x.lat,x.lon);return`<div class="panel"><b>📍 ${esc(x.full||x.name)}</b>${kv('კოორდინატები',x.lat.toFixed(5)+', '+x.lon.toFixed(5))}${kv('ტიპი',esc(x.type))}${place?kv('უახლოესი დასახლება',esc(place)):''}${d!=null?kv('მანძილი შენგან',d.toFixed(1)+' კმ'):''}<small>სიღრმე, წყლის დონე და თევზის სახეობები: ამ წყაროებიდან (OpenStreetMap, Open-Meteo) ასეთი მონაცემი არ მოდის, ამიტომ არ ვაჩვენებ. წყლის ტემპერატურა მხოლოდ ზღვისთვისაა ხელმისაწვდომი.</small><div class="row"><button data-sx="map">🗺️ რუკაზე</button></div></div>`;}
 function openWater(x){
  if(x.coord){setPos(x.lat,x.lon);radius=10;[...$('#radii').children].forEach(b=>b.classList.toggle('sel',b.textContent.trim()==='10 კმ'));if(map)map.setView([x.lat,x.lon],12);go('scan');scan(true);return;}
- const d=dk(x.lat,x.lon),p={id:'s/'+fk(x),name:x.name,named:true,type:x.type,lat:x.lat,lon:x.lon,dist:d};
+ const p=mkP(x);
  p.xinfo=xi(p,x,'');mapShow(x);detail(p);
- fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=12&accept-language=ka,en&lat=${x.lat}&lon=${x.lon}`).then(r=>r.json()).then(j=>{const a=j.address||{},pl=a.village||a.town||a.city||a.hamlet||a.suburb||a.municipality||a.county;if(pl){p.xinfo=xi(p,x,pl);if(current===p)render();}}).catch(()=>{});}
+ fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=12&accept-language=ka,en&lat=${x.lat}&lon=${x.lon}`).then(safeJSON).then(j=>{const a=j.address||{},pl=a.village||a.town||a.city||a.hamlet||a.suburb||a.municipality||a.county;if(pl){p.xinfo=xi(p,x,pl);if(current===p)render();}}).catch(()=>{});}
 const _r3=render;render=function(){_r3();if(current&&current.xinfo&&$('#info'))$('#info').insertAdjacentHTML('beforeend',current.xinfo);};
 document.addEventListener('click',e=>{if(e.target.closest('[data-sx="map"]')&&lastX){go('mapv');setTimeout(()=>{if(map)map.invalidateSize();mapShow(lastX);},250);}});
 /* ველი */
@@ -1689,7 +1795,7 @@ $('#hgps').onclick=()=>{if(!navigator.geolocation){toast('GPS მიუწვდ
 const dirs=['ჩ','ჩა','ა','სა','ს','სდ','დ','ჩდ'],mn=['ახალი მთვარე','მზარდი ნამგალი','პირველი მეოთხედი','მზარდი მთვარე','სავსე მთვარე','კლებადი მთვარე','ბოლო მეოთხედი','კლებადი ნამგალი'];
 let plKey='',plVal='',plBusy=false;
 function place(p){const k=p.lat.toFixed(3)+','+p.lon.toFixed(3);if(k===plKey||plBusy)return;plKey=k;plVal='';plBusy=true;
- fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=ka,en&lat=${p.lat}&lon=${p.lon}`).then(r=>r.json()).then(j=>{const a=j.address||{};plVal=[a.village||a.town||a.city||a.hamlet||a.suburb,a.city&&a.village?a.city:'',a.state||a.county].filter(Boolean).join(', ');}).catch(()=>{}).finally(()=>{plBusy=false;envRender();});}
+ fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=ka,en&lat=${p.lat}&lon=${p.lon}`).then(safeJSON).then(j=>{const a=j.address||{};plVal=[a.village||a.town||a.city||a.hamlet||a.suburb,a.city&&a.village?a.city:'',a.state||a.county].filter(Boolean).join(', ');}).catch(()=>{}).finally(()=>{plBusy=false;envRender();});}
 function envRender(){
  const E=$('#henv');if(!E)return;
  const p=(here&&here.w)?here:best(),w=p&&p.w;
@@ -1732,7 +1838,7 @@ const NK='fc_nutr1',TTL=30*864e5,nc=()=>{try{return JSON.parse(localStorage.getI
 const U=u=>({UG:'µგ',MG:'მგ',G:'გ',KCAL:'კკალ',IU:'IU'}[u]||u),R=(x,d=1)=>x==null?'—':(+x).toFixed(d);
 async function nget(k,force){const c=nc();if(!force&&c[k]&&Date.now()-c[k].t<TTL)return c[k].d;
  const r=await fetch('https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&dataType=SR%20Legacy&pageSize=10&query='+encodeURIComponent(NQ[k][0]));
- if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json(),l=j.foods||[],f=l.find(x=>/raw/i.test(x.description)&&!/cooked/i.test(x.description))||l[0];
+ if(!r.ok)throw Error('HTTP '+r.status);const j=await safeJSON(r),l=j.foods||[],f=l.find(x=>/raw/i.test(x.description)&&!/cooked/i.test(x.description))||l[0];
  if(!f)throw Error('ჩანაწერი ვერ მოიძებნა');const m={};let o3=0,has3=false;
  for(const n of f.foodNutrients){if(n.nutrientName==='Energy'){if(n.unitName==='KCAL')m.Energy=[n.value,'KCAL'];continue;}
   if(/^PUFA .*n-3/.test(n.nutrientName)&&n.unitName==='G'){o3+=n.value;has3=true;}m[n.nutrientName]=[n.value,n.unitName];}
@@ -1749,7 +1855,7 @@ async function nshow(k){nsel=k;chips();const B=$('#nbody');
   <div class="kv"><span>კალორია</span><span>${R(g('Energy'),0)} კკალ</span></div><div class="kv"><span>ცილა</span><span>${R(g('Protein'))} გ</span></div><div class="kv"><span>ცხიმი</span><span>${R(fat)} გ</span></div><div class="kv"><span>ნახშირწყლები</span><span>${R(g('Carbohydrate, by difference'))} გ</span></div><div class="kv"><span>ომეგა-3 (ჯამი)</span><span>${d.o3!=null?R(d.o3,2)+' გ':'მონაცემი არ არის'}</span></div>
   ${vit?'<h2>ვიტამინები</h2>'+vit:''}${mi?'<h2>მინერალები</h2>'+mi:''}
   ${hl.length?'<h2>თვისებები (მონაცემებიდან)</h2><p>'+hl.join(' · ')+'</p>':''}<small>წყარო: USDA FoodData Central (SR Legacy), ჩანაწერი #${d.fdc}. ეს ზოგადი ინფორმაციაა და არა სამედიცინო რჩევა.</small></div>`;cmp();
- }catch(e){B.innerHTML=`<div class="panel"><small>მონაცემი ვერ ჩაიტვირთა (${esc(e.message)}). შეამოწმე ინტერნეტი.</small><button id="nretry">↻ ხელახლა ცდა</button></div>`;}}
+ }catch(e){B.innerHTML=`<div class="panel"><small>მონაცემი ვერ ჩაიტვირთა (${esc(friendly(e))}). შეამოწმე ინტერნეტი.</small><button id="nretry">↻ ხელახლა ცდა</button></div>`;}}
 function cmp(){const c=nc(),ks=Object.keys(NQ).filter(k=>NQ[k]&&c[k]);if(ks.length<2){$('#ncmp').innerHTML=ks.length?'<small>შედარებისთვის გახსენი სხვა სახეობებიც.</small>':'';return;}
  const rows=ks.map(k=>{const m=c[k].d.m;return{n:DB[k].n,e:m.Energy?m.Energy[0]:0,p:m['Protein']?m['Protein'][0]:0,f:m['Total lipid (fat)']?m['Total lipid (fat)'][0]:0};}),mx=a=>Math.max(...rows.map(r=>r[a]))||1;
  $('#ncmp').innerHTML='<h2>შედარება (100 გ)</h2><div class="panel">'+rows.map(r=>`<b>${esc(r.n)}</b><small>${R(r.e,0)} კკალ · ცილა ${R(r.p)} გ · ცხიმი ${R(r.f)} გ</small><div style="height:6px;border-radius:4px;background:linear-gradient(90deg,#00D878 ${r.p/mx('p')*100}%,#142F43 0)"></div>`).join('<br>')+'</div><small>ზოლი = ცილის შედარებითი რაოდენობა.</small>';}
@@ -1802,7 +1908,7 @@ async function loadW(force){
         ch.forEach((s,j)=>{const r=res[j];
           if(r&&r.current)W[s.id]={w:r,t:Date.now(),at:new Date().toLocaleTimeString('ka-GE'),k:wk(s)};
           else W[s.id]=Object.assign({},W[s.id],{t:Date.now(),k:wk(s),err:'მონაცემი არ დაბრუნდა'});});
-      }catch(e){ch.forEach(s=>{W[s.id]=Object.assign({},W[s.id],{t:Date.now(),k:wk(s),err:e.message});});}
+      }catch(e){ch.forEach(s=>{W[s.id]=Object.assign({},W[s.id],{t:Date.now(),k:wk(s),err:friendly(e)});});}
     }
     persistW();
   }finally{loading=false;}
@@ -1822,7 +1928,7 @@ async function floodFor(s,force){
       const cur=d.river_discharge[i],prev=d.river_discharge[i-1],first=d.river_discharge[0];
       if(cur!=null){r.ok=true;r.cur=cur;r.prev=prev;r.first=first;}
     }
-  }catch(e){r.err=e.message;}
+  }catch(e){r.err=friendly(e);}
   F[s.id]=r;return r;
 }
 async function osmFor(s){
@@ -1834,7 +1940,7 @@ async function osmFor(s){
     for(const e of els){const t=e.tags||{};
       for(const key of['depth','maxdepth','depth:max']){const v=t[key];if(v==null||/ft|feet|'/i.test(v))continue;const n=parseFloat(String(v).replace(',','.'));if(isFinite(n)&&n>0&&n<2000){r.depth=n;r.src=t['name:ka']||t.name||'';break;}}
       if(r.depth!=null)break;}
-  }catch(e){r.err=e.message;}
+  }catch(e){r.err=friendly(e);}
   D[s.id]=r;return r;
 }
 async function seaFor(s){
@@ -1972,9 +2078,9 @@ async function msearch(){
     let u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&extratags=1&accept-language=ka,en&q='+encodeURIComponent(q);
     if(pos)u+=`&viewbox=${pos[1]-2},${pos[0]+2},${pos[1]+2},${pos[0]-2}`;
     const r=await fetch(u);if(!r.ok)throw Error('HTTP '+r.status);
-    ARES=(await r.json()).map(x=>({name:x.name||x.display_name.split(',')[0],full:x.display_name,type:ntype(x.class,x.type,x.extratags),lat:+x.lat,lon:+x.lon}));
+    ARES=(await safeJSON(r)).map(x=>({name:x.name||x.display_name.split(',')[0],full:x.display_name,type:ntype(x.class,x.type,x.extratags),lat:+x.lat,lon:+x.lon}));
     $('#msres').innerHTML=ARES.length?ARES.map((x,i)=>`<div class="panel" style="padding:10px;margin:6px 0"><div class="row" style="flex-wrap:nowrap;margin:0"><div style="flex:1;min-width:0"><b>${esc(x.name)}</b><small>${esc(x.type)} · ${x.lat.toFixed(4)}, ${x.lon.toFixed(4)}</small></div><button data-asr="${i}" style="flex:0 0 auto">⭐ შენახვა</button></div></div>`).join(''):`<p>„${esc(q)}“ ვერ მოიძებნა.</p>`;
-  }catch(e){$('#msres').innerHTML='<p class="bad2">ძებნა ვერ მოხერხდა: '+esc(e.message)+'</p>';}
+  }catch(e){$('#msres').innerHTML='<p class="bad2">ძებნა ვერ მოხერხდა: '+esc(friendly(e))+'</p>';}
 }
 /* ---------- ფოტოები და კვებითი ღირებულება ---------- */
 const PH=LS('fc_fph',{}),PHT={};
@@ -1984,7 +2090,7 @@ async function loadPhotos(){
     if(PH[k]||PHT[k])continue;PHT[k]=1;
     try{
       const r=await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+WIKI[k]);
-      if(!r.ok)continue;const j=await r.json(),u=j.thumbnail&&j.thumbnail.source;
+      if(!r.ok)continue;const j=await safeJSON(r),u=j.thumbnail&&j.thumbnail.source;
       if(u){PH[k]=u;LW('fc_fph',PH);document.querySelectorAll('[data-phk="'+k+'"]').forEach(el=>{el.innerHTML=fimg(k);});}
     }catch(e){}
   }
@@ -2000,7 +2106,7 @@ async function nget(k,mode){
   const qq=(mode==='raw'?NQR:NQC)[k];
   const r=await fetch('https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&dataType=SR%20Legacy&pageSize=15&query='+encodeURIComponent(qq));
   if(!r.ok)throw Error('HTTP '+r.status);
-  const l=((await r.json()).foods||[]).filter(x=>x.description.toLowerCase().includes(NKW[k]));
+  const l=((await safeJSON(r)).foods||[]).filter(x=>x.description.toLowerCase().includes(NKW[k]));
   const f=l.find(x=>x.description.toLowerCase()===qq.toLowerCase())||(mode==='raw'?l.find(x=>/raw/i.test(x.description)&&!/cooked/i.test(x.description)):l.find(x=>/cooked, dry heat/i.test(x.description))||l.find(x=>/cooked/i.test(x.description)));
   if(!f)throw Error('ჩანაწერი ვერ მოიძებნა');
   const m={};let o3=0,has3=false;
@@ -2038,7 +2144,7 @@ async function nutRender(){
     ${vit?'<h2>ვიტამინები</h2>'+vit:''}${mi?'<h2>მინერალები</h2>'+mi:''}
     ${hl.length?'<h2>კვებითი სარგებელი (მონაცემებიდან)</h2><p>'+hl.map(x=>'<span class="tg">'+x+'</span>').join('')+'</p>':''}
     <small>წყარო: USDA FoodData Central (SR Legacy), ჩანაწერი #${d.fdc}. უმი და მომზადებული მაჩვენებლები განსხვავებულია და აქ ცალ-ცალკეა. ეს ზოგადი ინფორმაციაა და არა სამედიცინო რჩევა. ფოტო: Wikipedia / Wikimedia Commons.</small></div>`+close;
-  }catch(e){B.innerHTML=head+`<div class="panel"><small>მონაცემი ვერ ჩაიტვირთა (${esc(e.message)}). შეამოწმე ინტერნეტი.</small><div class="row"><button data-nm="${mode}">↻ ხელახლა ცდა</button></div></div>`+close;}
+  }catch(e){B.innerHTML=head+`<div class="panel"><small>მონაცემი ვერ ჩაიტვირთა (${esc(friendly(e))}). შეამოწმე ინტერნეტი.</small><div class="row"><button data-nm="${mode}">↻ ხელახლა ცდა</button></div></div>`+close;}
 }
 function nutOpen(k,mode){NUT={k,mode:mode||'raw'};$('#nsheet').hidden=false;nutRender();}
 /* ---------- ადგილის დეტალური გვერდი ---------- */
@@ -2172,7 +2278,7 @@ async function plAsk(t){
   const ctx={place:{name:s.name,type:s.type,lat:s.lat,lon:s.lon},weather:a?a.w.current:null,activity:a?{score:a.now.s,level:lvl(a.now.s),fish:FISH[a.now.k][0],bestWindow:a.win&&a.win.txt,perFish:a.per.map(p=>({fish:FISH[p.k][0],score:p.s}))}:null,unknown:['water temperature','water level','flow speed','clarity'],instruction:'Answer in Georgian using only this data. Do not invent facts about water or fish.'};
   try{
     const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:t,context:ctx})});
-    if(!r.ok)throw Error(r.status);const j=await r.json();if(!j.answer)throw Error('empty');el.textContent=j.answer;
+    if(!r.ok)throw Error(r.status);const j=await safeJSON(r);if(!j.answer)throw Error('empty');el.textContent=j.answer;
   }catch(x){el.textContent='AI სერვისი მიუწვდომელია. ლოკალური პასუხი: '+plLocal(s,t);}
 }
 /* ---------- შედარება ---------- */
@@ -2380,17 +2486,648 @@ document.addEventListener('click',async e=>{
   if(t.id==='nclr'){LW('fc_nlog',[]);ntfRender();return;}
   if((b=t.closest('.pl'))&&!t.closest('button,a,input')){plOpen(b.dataset.plid);}
 });
-$('#msq').addEventListener('keydown',e=>{if(e.key==='Enter')msearch();});
-$('#plq').addEventListener('keydown',e=>{if(e.key==='Enter')plAsk($('#plq').value);});
+
+$('#plq')?.addEventListener('keydown',e=>{if(e.key==='Enter')plAsk($('#plq').value);});
 /* ---------- ინიციალიზაცია ---------- */
 $('main').insertAdjacentHTML('beforeend','');
 document.body.insertAdjacentHTML('beforeend','<div id="nsheet" hidden><div class="sh-bg" data-nx="1"></div><div class="sh-box" id="nbox2"></div></div>');
 $('.mg').insertAdjacentHTML('beforeend','<button class="mt" data-go="stat"><b>📊</b>სტატისტიკა<small>ჩემი დაჭერები</small></button><button class="mt" data-go="cmp"><b>⚖️</b>შედარება<small>ადგილების შედარება</small></button><button class="mt" data-go="ntf"><b>🔔</b>ადგილების შეტყობინებები<small>ჟურნალი და ჩართვა</small></button>');
 initTools();initJournal();fillPlaces();
+$('#msq')?.addEventListener('keydown',e=>{if(e.key==='Enter')msearch();});
 setInterval(()=>{if(!document.hidden&&navigator.onLine&&saved.length)loadW(true);},10*60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadW(false);});
 addEventListener('online',()=>loadW(true));
 if(saved.length){renderMine();loadW(false);}
+})();
+</script>
+<script>/* ===== v8: GPS-ზე დაფუძნებული ლოკალური სათევზაო ანალიზი ===== */
+(function(){
+const LK='fc_mygps',TTL=10*60e3,DIR=['ჩ','ჩა','ა','სა','ს','სდ','დ','ჩდ'];
+const KL={lake:'ტბა',reservoir:'წყალსაცავი',river:'მდინარე',sea:'ზღვა',land:'ხმელეთი (წყალსატევთან არ ხარ)',unknown:'ვერ განისაზღვრა'};
+const METH=['ფსკერული (ფიდერი/ბოილი)','ფსკერული ან ცურვადი ანკესი','სპინინგი ან ბუზსათევზაობა','სპინინგი','სპინინგი ან მსუბუქი ანკესი','ფსკერული, ღამით'];
+let mode='gps',myGps=null,gpsErr='',AN=null,gpsBusy=false,lastFix=0,watchId=null,lastLoc=null,cTok=0,hereKey='',hereAt=0;
+try{myGps=JSON.parse(localStorage.getItem(LK)||'null');}catch(e){}
+const cache=new Map(),kv=(a,b)=>`<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+const NA='<span style="color:var(--mute)">მიუწვდომელია</span>';
+const val=(x,u)=>x==null||Number.isNaN(x)?NA:x+u;
+const wf=(k,fn)=>{const o=fish;fish=k;try{return fn();}finally{fish=o;}};
+/* GPS-ის მიღება: ვიმახსოვრებთ, რომ კოორდინატი რეალური GPS-იდან მოვიდა */
+const _loc=locate;
+locate=async function(){const c=await _loc();lastLoc={la:c.latitude,lo:c.longitude,t:Date.now()};return c;};
+const _sp9=setPos;
+setPos=function(a,o){
+  mode=(lastLoc&&Date.now()-lastLoc.t<90e3&&km(a,o,lastLoc.la,lastLoc.lo)<0.05)?'gps':'place';
+  const key=a.toFixed(3)+','+o.toFixed(3);
+  if(here&&here.w&&hereKey===key&&Date.now()-hereAt<TTL){ /* იგივე ადგილი, მონაცემი ახალია: API-ს აღარ ვკითხულობთ */
+    pos=[a,o];if(mode==='gps')here.name='თქვენი მდებარეობა';try{draw();}catch(e){}
+  }else{hereKey=key;hereAt=Date.now();_sp9(a,o);}
+  classify(a,o);
+};
+async function gpsNow(manual){
+  if(gpsBusy)return;gpsBusy=true;dash();
+  try{if(manual)toast('ვადგენ მდებარეობას…');
+    const c=await locate();gpsErr='';lastFix=Date.now();myGps={la:c.latitude,lo:c.longitude};
+    try{localStorage.setItem(LK,JSON.stringify(myGps));}catch(e){}
+    setPos(c.latitude,c.longitude);startWatch();if(manual){const h=$('#hloc');if(h)h.hidden=true;}}
+  catch(e){gpsErr=e&&e.code===1?'GPS-ის ნებართვა არ არის მიცემული':'GPS ვერ მივიღე. შეამოწმე ნებართვა ან აირჩიე ადგილი ძებნით.';if(manual)toast(gpsErr);}
+  finally{gpsBusy=false;dash();}
+}
+function startWatch(){
+  if(watchId!=null||!navigator.geolocation)return;
+  watchId=navigator.geolocation.watchPosition(p=>{
+    const la=p.coords.latitude,lo=p.coords.longitude;myGps={la,lo};lastFix=Date.now();
+    if(mode==='gps'&&pos&&km(pos[0],pos[1],la,lo)>=0.7){lastLoc={la,lo,t:Date.now()};setPos(la,lo);} /* გადაადგილება ≥700 მ */
+  },()=>{},{enableHighAccuracy:false,maximumAge:60000,timeout:30000});
+}
+function restoreGps(){
+  if(!myGps){gpsNow(false);return;}
+  lastLoc={la:myGps.la,lo:myGps.lo,t:Date.now()};setPos(myGps.la,myGps.lo);
+  if(Date.now()-lastFix>5*60e3)gpsNow(false);
+}
+/* ---- წყალსატევის ამოცნობა (OpenStreetMap / Overpass) ---- */
+async function ovp(q){return ovpCore(q,null,2);
+}
+const wk=t=>(t.landuse==='reservoir'||t.water==='reservoir')?'reservoir':/^(river|canal|stream|oxbow)$/.test(t.water||'')?'river':'lake';
+const nm=t=>t['name:ka']||t.name||null;
+function segD(a,o,A,B){ /* მანძილი წერტილიდან მონაკვეთამდე (მ) და უახლოესი წერტილი */
+  const k=Math.cos(a*Math.PI/180),x=(o-A.lon)*k,y=a-A.lat,dx=(B.lon-A.lon)*k,dy=B.lat-A.lat,l=dx*dx+dy*dy;
+  let u=l?Math.max(0,Math.min(1,(x*dx+y*dy)/l)):0;
+  const la=A.lat+u*(B.lat-A.lat),lo=A.lon+u*(B.lon-A.lon);
+  return {d:km(a,o,la,lo)*1000,la,lo};
+}
+async function detect(a,o){
+  const q=`[out:json][timeout:25];is_in(${a},${o})->.a;(area.a[natural=water];area.a[landuse=reservoir];)->.i;way(around:400,${a},${o})[waterway~"^(river|stream|canal)$"]->.r;(way(around:300,${a},${o})[natural=water];way(around:300,${a},${o})[landuse=reservoir];)->.p;way(around:600,${a},${o})[natural=coastline]->.c;.i out tags;.r out tags geom;.p out tags center;.c out ids 3;`;
+  const el=await ovp(q),inn=[],riv=[],pol=[];let coast=false;
+  for(const e of el){const t=e.tags||{};
+    if(e.type==='area')inn.push(e);
+    else if(t.waterway&&e.geometry)riv.push(e);
+    else if(t.natural==='water'||t.landuse==='reservoir')pol.push(e);
+    else coast=true;}
+  const named=l=>l.find(e=>nm(e.tags||{}))||l[0];
+  if(inn.length){const e=named(inn),t=e.tags||{};return {kind:wk(t),name:nm(t),inside:true,src:'osm'};}
+  let bestR=null;
+  for(const e of riv){const g=e.geometry;for(let i=0;i<g.length-1;i++){const r=segD(a,o,g[i],g[i+1]);if(!bestR||r.d<bestR.d)bestR={...r,t:e.tags};}}
+  if(bestR&&bestR.d<=400)return {kind:'river',name:nm(bestR.t),dist:Math.round(bestR.d),sec:{la:bestR.la,lo:bestR.lo},sub:bestR.t.waterway,src:'osm'};
+  if(pol.length){const e=named(pol),t=e.tags||{};return {kind:wk(t),name:nm(t),near:true,src:'osm'};}
+  if(coast)return {kind:'sea',name:'შავი ზღვა (სანაპირო)',near:true,src:'osm'};
+  let nearest=null;
+  try{const l=await ovp(`[out:json][timeout:25];(way(around:15000,${a},${o})[natural=water][name];rel(around:15000,${a},${o})[natural=water][name];way(around:15000,${a},${o})[waterway=river][name];)->.x;.x out tags center 80;`);
+    for(const e of l){const c=e.center;if(!c)continue;const d=km(a,o,c.lat,c.lon);if(!nearest||d<nearest.km)nearest={name:nm(e.tags),kind:e.tags.waterway?'river':wk(e.tags),km:d};}}catch(e){}
+  return {kind:'land',nearest,src:'osm'};
+}
+async function classify(a,o){
+  const key=a.toFixed(3)+','+o.toFixed(3),tok=++cTok;
+  if(AN&&AN.key===key&&!AN.state&&Date.now()-AN.at<TTL){dash();return;}
+  AN={key,state:'load'};dash();
+  let r=cache.get(key);
+  if(!r||Date.now()-r.t>864e5){
+    try{r=await detect(a,o);r.t=Date.now();cache.set(key,r);}catch(e){r={kind:'unknown',err:friendly(e)};}
+  }
+  if(tok!==cTok)return;
+  AN={...r,key,at:Date.now()};
+  if(mode==='gps'&&here&&AN.name&&(AN.kind==='lake'||AN.kind==='reservoir'||AN.kind==='river'||AN.kind==='sea'))here.name=AN.name;
+  dash();extra(tok);
+}
+async function extra(tok){
+  const la=(AN.sec&&AN.sec.la)||pos[0],lo=(AN.sec&&AN.sec.lo)||pos[1];
+  try{
+    if(AN.kind==='river'){const j=await getJSON(`https://flood-api.open-meteo.com/v1/flood?latitude=${la.toFixed(3)}&longitude=${lo.toFixed(3)}&daily=river_discharge&past_days=1&forecast_days=2`,null,2),d=j.daily&&j.daily.river_discharge||[];
+      if(tok===cTok&&d[1]!=null){AN.q=d[1];AN.q0=d[0];dash();}}
+    if(AN.kind==='sea'){const j=await getJSON(`https://marine-api.open-meteo.com/v1/marine?latitude=${la.toFixed(3)}&longitude=${lo.toFixed(3)}&current=sea_surface_temperature`,null,2);
+      if(tok===cTok&&j.current&&j.current.sea_surface_temperature!=null){AN.sea=j.current.sea_surface_temperature;dash();}}
+  }catch(e){}
+}
+/* ---- ანალიზი და გამოსახვა ---- */
+function analysis(){
+  const w=here&&here.w;if(!w)return null;
+  const k=AN&&AN.kind,i=nowIndex(w),type=(k==='lake'||k==='reservoir')?'ტბა':k==='river'?'მდინარე':null;
+  const sp=type?DB.map((f,x)=>x).filter(x=>DB[x].w.includes(type)).map(x=>({x,s:wf(x,()=>score(w,i))})).filter(r=>r.s).sort((a,b)=>b.s.s-a.s.s):[];
+  const top=sp[0],W=top?wf(top.x,()=>win(w)):null;
+  return {w,i,sp,top,W,S:top?top.s.s:null};
+}
+function render(){
+  const P=$('#gla');if(!P)return;
+  const btn=`<div class="row"><button id="glgps">🎯 ჩემი GPS</button><button id="glref">↻ განახლება</button>${mode!=='gps'&&myGps?'<button id="glback">↩ ჩემს მდებარეობაზე</button>':''}</div>`;
+  if(!here||!here.w){P.innerHTML=`<b>📍 ლოკალური ანალიზი</b><p><small>${here?(hereErr?'ამინდი ვერ ჩაიტვირთა: '+esc(hereErr):'ვტვირთავ მონაცემებს…'):(gpsBusy?'ვადგენ GPS მდებარეობას…':esc(gpsErr||'ჩართე GPS ან აირჩიე ადგილი.'))}</small></p>${btn}`;return;}
+  const A=analysis(),c=A.w.current,h=A.w.hourly,i=A.i,k=AN&&AN.kind,st=AN&&AN.state==='load';
+  const dp=n=>h.pressure_msl[i]!=null&&h.pressure_msl[i-n]!=null?+(h.pressure_msl[i]-h.pressure_msl[i-n]).toFixed(1):null;
+  const sg=x=>x==null?NA:(x>0?'+':'')+x+' hPa';
+  const wd=c.wind_direction_10m==null?'':' · '+DIR[Math.round(c.wind_direction_10m/45)%8];
+  let where='';
+  if(st)where='ვადგენ, წყალსატევთან ხარ თუ არა…';
+  else if(k==='unknown')where='⚠️ წყალსატევის ამოცნობა ვერ მოხერხდა (OSM სერვერი მიუწვდომელია). ტბასთან ან მდინარესთან ყოფნას არ ვივარაუდებ.';
+  else if(k==='land'){const n=AN.nearest;where='ხმელეთი — წყალსატევთან არ ხარ. '+(n?`უახლოესი: <b>${esc(n.name)}</b> (${KL[n.kind]}, ≈${n.km.toFixed(1)} კმ)`:'უახლოესი წყალსატევი 15 კმ-ში ვერ ვიპოვე.');}
+  else where=`${AN.inside?'წყალზე/წყალსატევის შიგნით':AN.near?'ნაპირთან (≤300 მ)':'მახლობლად'}: <b>${esc(AN.name||'უსახელო '+KL[k])}</b> · ${KL[k]}`+(AN.sec?`<br><small>უახლოესი მონაკვეთი: ${AN.sec.la.toFixed(5)}, ${AN.sec.lo.toFixed(5)} (${AN.dist} მ შენგან)</small>`:'');
+  const water=k==='sea'?(AN.sea!=null?val(AN.sea,' °C'):NA):NA;
+  const flow=k==='river'?(AN.q!=null?`≈${AN.q.toFixed(1)} მ³/წმ <small>მოდელური ხარჯი (დაახლ. 5 კმ ბადე), არა გაზომილი სიჩქარე${AN.q0!=null?'; გუშინ ≈'+AN.q0.toFixed(1):''}</small>`:NA):null;
+  let fishHtml='';
+  if(A.top){
+    const lv=level(A.S),cf=AN.src==='osm'&&!st?'საშუალო':'დაბალი';
+    fishHtml=kv('🎣 თევზის აქტივობა (პროგნოზი)',`<b style="color:${color(A.S)}">${A.S}/100 · ${lv}</b>`)+kv('სანდოობა',cf+' <small>ამინდი რეალურია, მოდელი ევრისტიკულია; წყლის ტემპ./დონე ქულაში არ შედის</small>')
+    +kv('🍽 საუკეთესო საათები',A.W?A.W.day+' '+A.W.txt:NA)
+    +kv('აქტიური სახეობები',A.sp.slice(0,3).map(r=>esc(FISH[r.x][0])+' '+r.s.s).join(', '))
+    +kv('სატყუარა',esc(DB[A.top.x].bait))+kv('მეთოდი',METH[A.top.x])
+    +'<small>სახეობები შერჩეულია წყალსატევის ტიპით აპის კატალოგიდან. ამ კონკრეტული წყალსატევისთვის დადასტურებული სია ჯერ არ არის.</small>';
+  }else if(k==='sea')fishHtml=kv('თევზის აქტივობა','ზღვის სახეობების ბაზა აპში ჯერ არ არის')+'<small>ამინდი რეალურია; ზღვაზე აქტივობის ქულას არ ვითვლი.</small>';
+  else if(k==='land'||k==='unknown')fishHtml=kv('თევზის აქტივობა','არ ითვლება — წყალსატევი დადასტურებული არ არის');
+  P.innerHTML=`<b>📍 ლოკალური ანალიზი</b><div class="pill">${mode==='gps'?'🎯 ჩემი GPS':'🔎 არჩეული ადგილი'}</div>
+  <p style="color:var(--text)">${where}</p>
+  ${kv('კოორდინატები',pos[0].toFixed(5)+', '+pos[1].toFixed(5))}
+  ${kv('⏲ ატმოსფერული წნევა (ჰაერის)',val(c.pressure_msl!=null?Math.round(c.pressure_msl):null,' hPa'))}
+  ${kv('წნევის ცვლილება 1 / 3 / 6 სთ',sg(dp(1))+' / '+sg(dp(3))+' / '+sg(dp(6)))}
+  ${kv('🌡 ჰაერის ტემპერატურა',val(c.temperature_2m,' °C'))}${kv('💨 ქარი',c.wind_speed_10m==null?NA:c.wind_speed_10m+' მ/წმ'+wd)}
+  ${kv('💧 ტენიანობა',val(c.relative_humidity_2m,'%'))}${kv('☁️ ღრუბლიანობა',val(c.cloud_cover,'%'))}${kv('☔ ნალექის ალბათობა',val(h.precipitation_probability[i],'%'))}
+  ${kv('🌊 წყლის ტემპერატურა',water)}${kv('წყლის დონე',NA)}${flow?kv('დინების მონაცემი',flow):''}
+  ${fishHtml}
+  <small>განახლდა: ${here.at||'—'}${lastFix?' · GPS: '+new Date(lastFix).toLocaleTimeString('ka-GE'):''} · ამინდი ავტომატურად ახლდება ~12 წთ-ში, გადაადგილებისას (≥700 მ) — მაშინვე.</small>${btn}`;
+}
+const _d9=dash;
+dash=function(){
+  _d9();
+  try{
+    render();const E=$('#henv');if(E)E.hidden=true;
+    const w=here&&here.w;if(!w)return;
+    const A=analysis(),c=w.current,k=AN&&AN.kind,v=(x,u)=>x==null?'—':x+u;
+    const wl=$('#hwhere');if(wl)wl.textContent='📍 '+(here.name||'')+(k&&KL[k]&&!AN.state?' · '+KL[k].split(' (')[0]:'');
+    $('#htiles').innerHTML=[[ico(c.weather_code),'ამინდი',v(c.temperature_2m,'°C')],['⏲','წნევა (ჰაერის)',v(Math.round(c.pressure_msl),' hPa')],['💨','ქარი',v(c.wind_speed_10m,' მ/წმ')],['💧','წყლის ტემპ.',k==='sea'&&AN.sea!=null?AN.sea+'°C':'მიუწვდომელია']].map(t=>`<div class="tile">${t[0]}<b>${t[2]}</b><small>${t[1]}</small></div>`).join('');
+    if(A.top){
+      $('#hgauge').innerHTML=`<div class="hg">${gauge(A.S,level(A.S))}<div class="meta"><div>📍 ${esc(here.name)}</div><div>🍽 საუკეთესო საათები: <b>${A.W?A.W.txt:'—'}</b></div><small>პროგნოზი · ${esc(FISH[A.top.x][0])} · განახლდა ${here.at||'—'}</small></div></div>`;
+      $('#hnext').innerHTML=A.W?`<div class="two"><div class="mini2">🍽<small>კვების პერიოდი ახლა</small><b>${A.W.a===0?A.W.txt:'პიკი არ არის'}</b></div><div class="mini2">⏱<small>საუკეთესო საათები</small><b>${A.W.day} ${A.W.txt}</b></div></div>`:'';
+      $('#htip').innerHTML=`<b>💡 რჩევა</b><p>${esc(here.name)}: ${A.S}/100 (${level(A.S)}). ${A.top.s.f.slice().sort((a,b)=>b[1]-a[1])[0][0]}. ეს წესებზე დაფუძნებული პროგნოზია.</p>`;
+    }else if(AN&&!AN.state){
+      const n=AN.nearest;
+      $('#hgauge').innerHTML=`<div class="empty">${k==='land'?'🌍':k==='sea'?'🌊':'❔'}<p>${k==='land'?'წყალსატევთან არ ხარ — თევზის აქტივობას არ ვაჩვენებ.'+(n?`<br>უახლოესი: <b>${esc(n.name)}</b> ≈${n.km.toFixed(1)} კმ`:''):k==='sea'?'ზღვის სახეობების ბაზა ჯერ არ არის; ნაჩვენებია ამინდი.':'წყალსატევი ვერ დადგინდა.'}</p></div>`;
+      $('#hnext').innerHTML='';$('#htip').innerHTML='';
+    }
+  }catch(e){}
+};
+/* ---- მოვლენები ---- */
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('#hgps,#envgps,#glgps,#glref,#glback');if(!t)return;
+  e.stopImmediatePropagation();e.preventDefault();
+  if(t.id==='glback'){restoreGps();return;}
+  if(t.id==='glref'){
+    if(mode==='gps'){await gpsNow(true);}
+    toast('ვანახლებ…');try{await refreshHere();hereAt=Date.now();AN=null;classify(pos[0],pos[1]);toast('განახლდა');}catch(x){toast('ვერ განახლდა');}
+    return;}
+  gpsNow(true);
+},true);
+const _g9=go;
+go=function(id){const prev=document.querySelector('section.on')?.id;_g9(id);if(id==='home'&&prev&&prev!=='home'&&mode!=='gps')restoreGps();};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mode==='gps'&&Date.now()-lastFix>5*60e3)gpsNow(false);});
+$('#henv').insertAdjacentHTML('beforebegin','<div class="panel" id="gla"></div>');
+window.FCAN=()=>AN;
+dash();gpsNow(false); /* ავტომატური GPS აპის გახსნისას (ბრაუზერი ნებართვას მოგთხოვს) */
+})();
+</script>
+<script>/* ===== v9: კვანძების სახელმძღვანელო + პროფესიონალური სათევზაო კალენდარი ===== */
+(function(){
+const LS=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}};
+const LW=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
+const wf=(k,fn)=>{const o=fish;fish=k;try{return fn();}finally{fish=o;}};
+const CATS={hook:'კაუჭის მისაბმელი კვანძები',join:'ორი ძუის შესაერთებელი კვანძები',lure:'სატყუარის მისაბმელი კვანძები',braid:'დაწნული ძუის კვანძები',rig:'საკვებურისა და მონტაჟის კვანძები'};
+/* ---------- კვანძები ---------- */
+const K=[
+{id:'palomar',n:'Palomar Knot',ka:'პალომარის კვანძი',cats:['hook','braid','rig'],type:'loop',coils:0,
+ use:'კაუჭის, ტრიალას ან საკვებურის მისაბმელად. ერთ-ერთი ყველაზე მტკიცე და მარტივი კვანძია, განსაკუთრებით დაწნული ძუისთვის.',
+ meth:'ფიდერი, ფსკერული, სპინინგი, ჯიგი, დაწნული ძუით თევზაობა.',mat:'ძუა (მონო, ფლუოროკარბონი ან დაწნული), კაუჭი ან საკვებურის რგოლი, წყალი/ნერწყვი დასასველებლად.',
+ steps:['დაკეცე ძუა და ორმაგი ბოლო (პეტლე ≈15 სმ) გაატარე კაუჭის ყუნწში.','ორმაგი ძუით შეკარი მარტივი კვანძი ყუნწის ზემოთ. კვანძი ნუ მოგიჭიმავს.','პეტლე გადმოაგდე მთლიანად კაუჭზე (კაუჭი გაატარე პეტლეში).','დაასველე ძუა. ერთდროულად ნელა მოჭიმე მთავარი ძუა და მოკლე ბოლო.','ჭარბი ბოლო მოჭერი, დატოვე 3–5 მმ.'],
+ tight:'დასველებული ძუა თანაბრად და ნელა მოჭიმე. პეტლე კაუჭის ყუნწზე უნდა დაჯდეს, ხვევები არ უნდა გადაიკვეთოს.',
+ err:['პეტლე ვერ გადაიდო მთლიანად კაუჭზე.','კვანძი მშრალად მოიჭიმა.','ორმაგი ძუა გადაიგრიხა.','ბოლო ძალიან მოკლედ მოიჭრა.'],
+ pro:['ძალიან მტკიცეა','მარტივია','კარგია დაწნული ძუისთვის'],con:['დიდი ან ბევრ-კაუჭიანი სატყუარისთვის პეტლის გადატანა რთულია','საჭიროებს ძუის ორმაგ სიგრძეს']},
+{id:'improved-clinch',n:'Improved Clinch Knot',ka:'გაუმჯობესებული კლინჩის კვანძი',cats:['hook','lure'],type:'coil',coils:6,
+ use:'კაუჭის, ტრიალას ან ვობლერის მისაბმელად მონოფილამენტზე.',meth:'ფსკერული, ფიდერი, მსუბუქი სპინინგი, ბუზსათევზაობა.',mat:'მონოფილამენტი ან ფლუოროკარბონი, კაუჭი.',
+ steps:['გაატარე ძუა კაუჭის ყუნწში, დატოვე ≈15 სმ ბოლო.','მთავარ ძუაზე დაახვიე ბოლო 5–7-ჯერ (სქელზე ნაკლები ხვევა).','ბოლო გაატარე ყუნწთან პირველ პატარა პეტლეში.','შემდეგ გაატარე ახლად წარმოქმნილ დიდ პეტლეში.','დაასველე, მთავარ ძუას მოქაჩე და ბოლო მოჭერი.'],
+ tight:'დასველების შემდეგ ხვევები ისე მოიჭიმე, რომ ერთმანეთზე არ გადაიკვეთოს; ბოლოს მთავარ ძუას დაუჭირე.',
+ err:['ხვევების რაოდენობა არასწორია.','ბოლო მეორე პეტლეში არ გატარებულა.','მშრალი მოჭიმვა.'],
+ pro:['მარტივი და სწრაფია','ფართოდ გავრცელებულია'],con:['სქელ ძუაზე და დაწნულზე ნაკლებად საიმედოა']},
+{id:'uni',n:'Uni Knot',ka:'უნი კვანძი',cats:['hook','lure','rig'],type:'coil',coils:5,
+ use:'უნივერსალური კვანძი: კაუჭის, რგოლის ან სამაგრის მისაბმელად სხვადასხვა მონტაჟზე.',meth:'ფიდერი, ფსკერული, სპინინგი, ჯიგი, ბუზსათევზაობა.',mat:'ძუა (მონო, ფლუო ან დაწნული), კაუჭი/რგოლი.',
+ steps:['გაატარე ძუა კაუჭის ყუნწში, დატოვე ≈15 სმ ბოლო.','ბოლო დააბრუნე მთავარ ძუასთან პარალელურად, რომ პეტლე წარმოიქმნას.','ბოლოთი 4–6-ჯერ შემოეხვიე პეტლესა და მთავარ ძუას.','დაასველე და ბოლო მოქაჩე, რომ ხვევები მოიჭიმოს.','მთავარ ძუას მოქაჩე, კვანძი ყუნწისკენ გადაადგილდება; ბოლო მოჭერი.'],
+ tight:'ჯერ ბოლოთი შეკრიფე ხვევები, მერე მთავარ ძუას ნელა მოქაჩე. გადაადგილების ზომა პეტლის ზომას აკონტროლებს.',
+ err:['ძალიან ცოტა ხვევა დაწნულ ძუაზე (საჭიროა 6–8).','ხვევები გადაიკვეთა.','მშრალი მოჭიმვა.'],
+ pro:['უნივერსალურია','ადვილად შესასწავლია'],con:['ნაკლებად მტკიცეა, ვიდრე Palomar დაწნულზე']},
+{id:'loop',n:'Loop Knot',ka:'მოძრავი პეტლის კვანძი (Non-Slip Loop)',cats:['lure','rig'],type:'loop',coils:3,
+ use:'სატყუარა მეტ თავისუფლად მოძრაობს, ამიტომ ვობლერისა და ტრიალას ბუნებრივი თამაშისთვის.',meth:'სპინინგი ვობლერით, ჯიგი, ტრიალა, ცურვადი მონტაჟი.',mat:'მონოფილამენტი ან ფლუოროკარბონი, სატყუარა რგოლით.',
+ steps:['ძუის ბოლოდან ≈25 სმ-ზე გააკეთე მარტივი კვანძი და ნუ მოგიჭიმავს.','ბოლო გაატარე სატყუარის რგოლში.','ბოლო უკან გაატარე მარტივი კვანძის შიგნით, იმავე მხრიდან.','ბოლო დაახვიე მთავარ ძუაზე 3–5-ჯერ.','ბოლო გაატარე იმავე პირველ პეტლეში და დაასველე.','მოჭიმე ნელა, პეტლე სასურველი ზომის დატოვე.'],
+ tight:'ორივე ძუა ერთდროულად ნელა მოჭიმე. პეტლე არ უნდა დაიხუროს, თუ სრულად არ მოგიჭიმავს.',
+ err:['პირველი კვანძი ზედმეტად ადრე მოიჭიმა.','ბოლო სხვა მხრიდან გავიდა.','პეტლე ძალიან პატარაა და ზღუდავს სატყუარას.'],
+ pro:['სატყუარა თავისუფლად მოძრაობს','კარგად აჩვენებს ვობლერის თამაშს'],con:['უფრო მეტ ძუას ხარჯავს','ბუჩქიან წყალში პეტლე შეიძლება გაებას']},
+{id:'blood',n:'Blood Knot',ka:'სისხლის კვანძი',cats:['join'],type:'blood',coils:5,
+ use:'ორი მსგავსი დიამეტრის ძუის შესაერთებლად, მაგალითად ლიდერისა და მთავარი ძუის.',meth:'ბუზსათევზაობა, მსუბუქი სპინინგი, ლიდერის მონტაჟი.',mat:'ორი ძუა მსგავსი დიამეტრის.',
+ steps:['ორი ძუის ბოლო გადააჯვარედინე, გადაფარვა ≈15 სმ.','ერთი ბოლო დაახვიე მეორე ძუაზე 5-ჯერ.','ბოლო გაატარე შუა ღრეჩოში, სადაც ძუები ერთმანეთს გადაეჯვარედინა.','მეორე ბოლო საპირისპირო მიმართულებით 5-ჯერ დაახვიე.','ბოლო გაატარე იმავე ღრეჩოში საპირისპირო მხრიდან.','დაასველე და ნელა მოჭიმე ორივე მხრიდან, ბოლოები მოჭერი.'],
+ tight:'ჯერ ხვევები შეახვედრე შუაში, მერე ძუები საპირისპირო მიმართულებით ნელა მოქაჩე.',
+ err:['ბოლოები ერთ მხრიდან გაატარე.','ხვევები არათანაბარია.','დიამეტრები ძალიან განსხვავებულია.'],
+ pro:['გლუვია','მტკიცეა მსგავს დიამეტრზე'],con:['შესასრულებლად მეტი დრო სჭირდება','განსხვავებულ დიამეტრზე ცუდია']},
+{id:'double-uni',n:'Double Uni Knot',ka:'ორმაგი უნი კვანძი',cats:['join','braid'],type:'duni',coils:5,
+ use:'სხვადასხვა დიამეტრის ძუების შესაერთებლად, მათ შორის დაწნულისა და ფლუოროკარბონის.',meth:'სპინინგი, ფიდერი, ლიდერიანი მონტაჟები.',mat:'ორი ძუა, ხოლო დაწნულზე მეტი ხვევაა საჭირო.',
+ steps:['ორი ძუა დადე პარალელურად, გადაფარვა ≈20 სმ.','პირველი ძუის ბოლოთი გააკეთე Uni კვანძი მეორე ძუაზე (4–6 ხვევა).','მეორე ძუის ბოლოთი იგივე გააკეთე პირველზე.','დაასველე ორივე კვანძი.','ორივე მთავარი ძუა საპირისპირო მხრიდან მოქაჩე, კვანძები ერთმანეთს შეეხება.','ბოლოები მოჭერი.'],
+ tight:'ჯერ თითოეული კვანძი ცალ-ცალკე მოიჭიმე, მერე მთავარ ძუებს მოქაჩე, რომ ერთმანეთს მიეჭიდოს.',
+ err:['კვანძები შორს დარჩა.','დაწნულზე ცოტა ხვევა გააკეთე.','ბოლოები ძალიან მოკლეა.'],
+ pro:['კარგია სხვადასხვა დიამეტრზე','ადვილი ასათვისებელია'],con:['უფრო მოცულობითია, ვიდრე FG']},
+{id:'fg',n:'FG Knot',ka:'FG კვანძი',cats:['join','braid'],type:'fg',coils:14,
+ use:'დაწნული ძუის ფლუოროკარბონის ლიდერთან დასაკავშირებლად, ძალიან ღრმა გასატარებლად რგოლებში.',meth:'სპინინგი, ჯიგი, ზღვის და დიდი მტაცებლები, გრძელი ტყორცნა.',mat:'დაწნული ძუა, ფლუოროკარბონის ლიდერი, ფიქსაციის წერტილი.',
+ steps:['ლიდერი დაიჭირე დაჭიმულად (მაგ. ფეხით ან ბუდე), დაწნული გადაუჯვარედინე.','დაწნულით ლიდერი ზევით-ქვევით გადაქსოვე 16–20-ჯერ.','ბოლოს დაწნული ლიდერზე დაამაგრე 2–3 ნახევარ-კვანძით.','დაწნულის ბოლო დაკეცე და დაამაგრე თვითონ დაწნულ ძუაზე 3–4 ნახევარ-კვანძით.','დაასველე, მოჭიმე და ბოლოები მოჭერი.'],
+ tight:'დაწნული თანაბარი დაჭიმულობით გადაქსოვე; ბოლოს ძალიან მოჭიმე, რომ ხვევები ლიდერში ჩაჯდეს.',
+ err:['ქსოვა არათანაბარია.','ცოტა გადაქსოვა გაკეთდა.','ბოლო ნახევარ-კვანძები სუსტად მოიჭიმა.'],
+ pro:['ძალიან თხელია და რგოლებში გადის','მაღალი სიმტკიცე'],con:['რთულია ასათვისებლად','უფრო მეტ დროს მოითხოვს']},
+{id:'surgeon',n:"Surgeon's Knot",ka:'ქირურგის კვანძი',cats:['join','rig'],type:'surg',coils:2,
+ use:'ორი ძუის სწრაფად შესაერთებლად ან მონტაჟის ლიდერის დასამატებლად.',meth:'ფიდერი, ფსკერული, სპინინგი, ლიდერის სწრაფი დამატება.',mat:'ორი ძუა.',
+ steps:['ორი ძუა დადე პარალელურად, გადაფარვა ≈15 სმ.','ორივე ძუა ერთად გააკეთე მარტივი კვანძი, რომ პეტლე წარმოიქმნას.','ორივე ძუა კიდევ ერთხელ გაატარე იმავე პეტლეში (ორმაგი კვანძი).','დაასველე და ოთხივე ბოლო თანაბრად მოქაჩე.','ბოლოები მოჭერი.'],
+ tight:'ოთხივე ბოლო ნელა და თანაბრად მოჭიმე, რომ კვანძი შუაში დაჯდეს.',
+ err:['ძუები სხვადასხვა მხარეს გავიდა.','ბოლოები არათანაბრად მოიჭიმა.'],
+ pro:['ძალიან სწრაფია','მარტივია'],con:['დაწნული ძუისთვის ნაკლებად საიმედოა','ძალიან განსხვავებულ დიამეტრზე ცუდია']}];
+const KB=Object.fromEntries(K.map(k=>[k.id,k]));
+/* ---------- ილუსტრაციები (სქემატური SVG) ---------- */
+function frame(k,s){
+  const A='#35C8F5',B='#FFC34D',G='#91A8B9',n=k.coils,m=s>=2?n:Math.round(n*(s/2));
+  let o='<svg viewBox="0 0 160 120" width="100%" role="img" aria-label="კვანძის სქემა">';
+  const T=k.type;
+  if(T==='coil'||T==='loop'){
+    o+=`<circle cx="80" cy="26" r="9" fill="none" stroke="${G}" stroke-width="3"/><path d="M80 35V78Q80 98 62 98" fill="none" stroke="${G}" stroke-width="3"/>`;
+    o+=`<path d="M80 118V36" stroke="${A}" stroke-width="3" fill="none"/>`;
+    if(s>=1)o+=`<path d="M80 17Q112 14 106 44V60" stroke="${B}" stroke-width="3" fill="none"/>`;
+    if(T==='loop'&&s>=1)o+=`<ellipse cx="80" cy="46" rx="22" ry="12" fill="none" stroke="${A}" stroke-width="2.5"/>`;
+    if(T==='coil')for(let i=0;i<m;i++)o+=`<ellipse cx="80" cy="${52+i*(s>=3?4:6)}" rx="7" ry="3" fill="none" stroke="${B}" stroke-width="2.5"/>`;
+    else for(let i=0;i<m;i++)o+=`<ellipse cx="80" cy="${60+i*(s>=3?4:6)}" rx="7" ry="3" fill="none" stroke="${B}" stroke-width="2.5"/>`;
+    if(s>=3)o+=`<circle cx="106" cy="62" r="2.5" fill="${B}"/>`;
+  }else{
+    o+=`<path d="M8 52H112" stroke="${A}" stroke-width="3"/><path d="M152 68H48" stroke="${B}" stroke-width="3"/>`;
+    const c=T==='fg'?n:m,x0=T==='duni'?[50,95]:[58,90],cx=s>=3?[78,82]:x0;
+    if(s>=1)for(let i=0;i<(T==='fg'?Math.round(n*Math.min(1,s/2)):c);i++){const x=T==='fg'?52+i*4:cx[0]+i*3;o+=`<path d="M${x} 46Q${x+3} 60 ${x} 74" fill="none" stroke="${T==='fg'?A:B}" stroke-width="2.2"/>`;}
+    if(s>=1&&T!=='fg'&&T!=='surg')for(let i=0;i<c;i++)o+=`<path d="M${cx[1]+i*3} 46Q${cx[1]+i*3+3} 60 ${cx[1]+i*3} 74" fill="none" stroke="${A}" stroke-width="2.2"/>`;
+    if(T==='surg'&&s>=1)o+=`<circle cx="80" cy="60" r="12" fill="none" stroke="${B}" stroke-width="2.5"/>`+(s>=2?`<circle cx="80" cy="60" r="7" fill="none" stroke="${A}" stroke-width="2.5"/>`:'');
+  }
+  return o+'</svg>';
+}
+/* ---------- კვანძების განყოფილება ---------- */
+let kq='',kc='all',kopen=null;
+const kfav=()=>LS('fc_kfav',[]);
+const kvid=id=>LS('fc_kvid',{})[id]||'';
+const khay=k=>(k.n+' '+k.ka+' '+k.use+' '+k.meth+' '+k.cats.map(c=>CATS[c]).join(' ')).toLowerCase();
+function kRender(){
+  const B=$('#kbody');if(!B)return;
+  if(kopen){const k=KB[kopen],fv=kfav().includes(k.id),v=kvid(k.id);
+    const yt=v.match(/(?:youtu\.be\/|v=|embed\/)([\w-]{11})/);
+    const vid=!v?'<small>ვიდეოინსტრუქცია ჯერ არ არის დამატებული. ჩასვი ბმული (YouTube ან .mp4) და შეინახე.</small>':yt?`<iframe src="https://www.youtube.com/embed/${yt[1]}" style="width:100%;aspect-ratio:16/9;border:0;border-radius:14px" allowfullscreen loading="lazy"></iframe>`:/\.(mp4|webm)(\?|$)/i.test(v)?`<video src="${esc(v)}" controls playsinline style="width:100%;border-radius:14px"></video>`:`<a class="btn" href="${esc(v)}" target="_blank" rel="noopener">▶ ვიდეოს გახსნა</a>`;
+    B.innerHTML=`<div class="row"><button id="kback">← სია</button><button id="kfav" data-k="${k.id}">${fv?'★ რჩეულშია':'☆ რჩეულებში'}</button></div>
+    <h2 style="margin-top:4px">${esc(k.ka)}</h2><small>${esc(k.n)} · ${k.cats.map(c=>CATS[c]).join(' · ')}</small>
+    <div class="panel"><b>1. ილუსტრაცია</b>${frame(k,3)}<small>სქემატური ილუსტრაცია: ცისფერი — მთავარი ძუა, ყვითელი — ბოლო.</small></div>
+    <div class="panel"><b>2. რისთვის გამოიყენება</b><p>${k.use}</p></div>
+    <div class="panel"><b>3. თევზაობის მეთოდი</b><p>${k.meth}</p></div>
+    <div class="panel"><b>4. საჭირო მასალები</b><p>${k.mat}</p></div>
+    <div class="panel"><b>5. ნაბიჯ-ნაბიჯ ინსტრუქცია</b>${k.steps.map((s,i)=>`<div class="kv"><span><b>${i+1}.</b> ${s}</span></div>`).join('')}</div>
+    <div class="panel"><b>6. ძუის გატარების სქემა</b><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${k.steps.map((s,i)=>`<div style="background:var(--card);border-radius:14px;padding:4px"><small>ნაბიჯი ${i+1}</small>${frame(k,Math.min(3,Math.floor(i*4/k.steps.length)))}</div>`).join('')}</div></div>
+    <div class="panel"><b>7. სწორად მოჭიმვა</b><p>${k.tight}</p></div>
+    <div class="panel"><b>8. გავრცელებული შეცდომები</b>${k.err.map(e=>`<div class="kv"><span>⚠️ ${e}</span></div>`).join('')}</div>
+    <div class="panel"><b>9. უპირატესობები და შეზღუდვები</b>${k.pro.map(e=>`<div class="kv"><span>✅ ${e}</span></div>`).join('')}${k.con.map(e=>`<div class="kv"><span>⛔ ${e}</span></div>`).join('')}</div>
+    <div class="panel"><b>🎬 ვიდეოინსტრუქცია</b>${vid}<div class="row"><input id="kvurl" placeholder="ვიდეოს ბმული" value="${esc(v)}" style="min-width:0"><button id="kvsave" data-k="${k.id}" style="flex:0 0 auto">შენახვა</button></div></div>`;return;}
+  const q=kq.trim().toLowerCase(),fv=kfav();
+  const l=K.filter(k=>(kc==='all'||(kc==='fav'?fv.includes(k.id):k.cats.includes(kc)))&&(!q||khay(k).includes(q)));
+  B.innerHTML=`<div class="row"><input id="ksq" placeholder="ძებნა: კვანძის სახელი ან დანიშნულება" value="${esc(kq)}" style="min-width:0"></div>
+  <div class="row" style="flex-wrap:nowrap;overflow-x:auto">${[['all','ყველა'],['fav','⭐ რჩეულები'],...Object.entries(CATS)].map(([a,b])=>`<button class="chip${kc===a?' sel':''}" data-kc="${a}">${b}</button>`).join('')}</div>
+  ${l.map(k=>`<div class="panel kn" data-kopen="${k.id}" style="cursor:pointer"><div style="display:flex;gap:10px;align-items:center"><div style="flex:0 0 74px">${frame(k,3)}</div><div style="min-width:0"><b>${esc(k.ka)}</b>${fv.includes(k.id)?' ★':''}<small>${esc(k.n)}</small><small>${esc(k.use.slice(0,90))}…</small></div></div></div>`).join('')||'<div class="empty">🔍<p>ვერაფერი მოიძებნა.</p></div>'}`;
+}
+/* ---------- კალენდარი ---------- */
+const COL=(s,r)=>r?'#FF5B64':s>=75?'#00D878':s>=60?'#8BE04E':s>=40?'#FFC34D':s>=25?'#FF9340':'#FF5B64';
+const LBL=(s,r)=>r?'ცუდი / რისკი':s>=75?'ძალიან ხელსაყრელი':s>=60?'კარგი':s>=40?'საშუალო':s>=25?'ნაკლებად ხელსაყრელი':'ცუდი';
+const RIG={0:['palomar','uni','blood'],1:['improved-clinch','uni'],2:['improved-clinch','uni','double-uni'],3:['loop','uni','fg'],4:['palomar','improved-clinch','loop'],5:['palomar','double-uni','surgeon']};
+window.RIGT=null;const RIGT=window.RIGT=['ფიდერი/ფსკერული: სრიალა საკვებური, მოკლე ლიდერი, კაუჭზე სიმინდი ან ბოილი.','მსუბუქი ცურვადი ან პატარა ფიდერი, წვრილი კაუჭი.','მსუბუქი სპინინგი ან ბუზსათევზაობა, ფლუოროკარბონის ლიდერი.','სპინინგი ვობლერით ან ოსცილატორით; სქელი ლიდერი ბასრი კბილების გამო.','მსუბუქი სპინინგი, პატარა ჯიგ-თავი ან ოსცილატორი.','ძლიერი ფსკერული მონტაჟი, სქელი ძუა, ლიდერი ჭიების ბუჩქით ან ცოცხალი თევზით.'];
+let cal=LS('fc_cal2',{mode:'day',sp:0,day:0,mo:0});
+const calSave=()=>LW('fc_cal2',cal);
+const AN=()=>window.FCAN?window.FCAN():null;
+function allowed(){
+  const k=AN()&&AN().kind,t=(k==='lake'||k==='reservoir')?'ტბა':k==='river'?'მდინარე':null;
+  return {t,l:DB.map((f,x)=>x).filter(x=>!t||DB[x].w.includes(t)),k};
+}
+function moon(d){const a=((d.getTime()-Date.UTC(2000,0,6,18,14))/864e5)%29.530588,p=(a<0?a+29.530588:a)/29.530588;return ['🌑','🌒','🌓','🌔','🌕','🌖','🌗','🌘'][Math.round(p*8)%8];}
+const hs=(w,x,j)=>wf(x,()=>score(w,j));
+function dayInfo(w,x,d){
+  const h=w.hourly,a=[];for(let j=d*24;j<d*24+24;j++){const r=hs(w,x,j);a.push(r?r.s:null);}
+  const v=a.filter(z=>z!=null);if(v.length<12)return null;
+  const top=[...v].sort((p,q)=>q-p).slice(0,4),s=Math.round(top.reduce((p,q)=>p+q,0)/top.length),m=Math.max(...v),i0=a.indexOf(m);let i1=i0;while(a[i1+1]!=null&&a[i1+1]>=m-5)i1++;
+  const wd=[];for(let j=d*24;j<d*24+24;j++)if(h.wind_speed_10m[j]!=null)wd.push(h.wind_speed_10m[j]);
+  const code=w.daily.weather_code[d],risk=Math.max(...wd)>=12||code>=95;
+  const avg=f=>{const z=[];for(let j=d*24;j<d*24+24;j++)if(f[j]!=null)z.push(f[j]);return z.length?z.reduce((p,q)=>p+q,0)/z.length:null;};
+  return {a,s,risk,best:String(i0).padStart(2,'0')+':00–'+String((i1+1)%24).padStart(2,'0')+':00',code,
+    tmax:w.daily.temperature_2m_max[d],tmin:w.daily.temperature_2m_min[d],rain:w.daily.precipitation_sum[d],wind:avg(h.wind_speed_10m),wmax:Math.max(...wd),cloud:avg(h.cloud_cover),
+    dp:(h.pressure_msl[d*24+23]!=null&&h.pressure_msl[d*24]!=null)?+(h.pressure_msl[d*24+23]-h.pressure_msl[d*24]).toFixed(1):null,sr:w.daily.sunrise[d].slice(11),ss:w.daily.sunset[d].slice(11),date:w.daily.time[d]};
+}
+const dn=(s,o)=>new Date(s+'T12:00').toLocaleDateString('ka-GE',o||{weekday:'short',day:'numeric',month:'short'});
+function linkPanel(x){return `<div class="panel"><b>🪢 რეკომენდებული კვანძები და მონტაჟი — ${esc(FISH[x][0])}</b><small>${RIGT[x]}</small><small>სატყუარა: ${esc(DB[x].bait)}</small><div class="row">${RIG[x].map(id=>`<button data-kgo="${id}">${esc(KB[id].ka)}</button>`).join('')}</div></div>`;}
+function calRender(){
+  const B=$('#calbody');if(!B)return;
+  const w=here&&here.w;
+  if(!w){B.innerHTML='<div class="empty">📡<p>კალენდარს რეალური ამინდი სჭირდება. ჩართე GPS ან აირჩიე ადგილი მთავარ გვერდზე.</p><button class="primary" data-go="home">მთავარი გვერდი</button></div>';return;}
+  const al=allowed();if(!al.l.includes(cal.sp))cal.sp=al.l[0];const x=cal.sp,td=w.daily.time.indexOf(w.current.time.slice(0,10));
+  if(cal.day>6)cal.day=0;
+  const head=`<div class="pill">📍 ${esc(here.name)}${al.k&&al.k!=='land'&&al.k!=='unknown'?' · '+({lake:'ტბა',reservoir:'წყალსაცავი',river:'მდინარე',sea:'ზღვა'}[al.k]||''):''}</div>
+  <div class="row">${[['day','დღე'],['week','კვირა'],['month','თვე']].map(([a,b])=>`<button class="chip${cal.mode===a?' sel':''}" data-cm="${a}">${b}</button>`).join('')}</div>
+  <div class="row" style="flex-wrap:nowrap;overflow-x:auto">${al.l.map(y=>`<button class="chip${y===x?' sel':''}" data-csp="${y}">${esc(FISH[y][0])}</button>`).join('')}</div>
+  ${al.t?`<small>ნაჩვენებია მხოლოდ ${al.t==='ტბა'?'ტბის/წყალსაცავის':'მდინარის'} სახეობები აპის კატალოგით (კონკრეტული წყალსატევისთვის დადასტურებული სია არ არის).</small>`:'<small>⚠️ წყალსატევის ტიპი დადასტურებული არ არის, ამიტომ ყველა სახეობა ჩანს.</small>'}`;
+  const legend='<div class="legend"><span><i style="background:#00D878"></i>ძალიან ხელსაყრელი</span><span><i style="background:#8BE04E"></i>კარგი</span><span><i style="background:#FFC34D"></i>საშუალო</span><span><i style="background:#FF9340"></i>ნაკლებად</span><span><i style="background:#FF5B64"></i>ცუდი/რისკი</span></div>';
+  let body='';
+  if(cal.mode==='day'){
+    const d=td+cal.day,I=dayInfo(w,x,d);
+    const strip=`<div class="strip">${[0,1,2,3,4,5,6].filter(o=>w.daily.time[td+o]).map(o=>{const q=dayInfo(w,x,td+o);return `<div data-cd="${o}" style="cursor:pointer;${o===cal.day?'outline:2px solid var(--cyan)':''}">${dn(w.daily.time[td+o],{weekday:'short'})}<br><b style="color:${q?COL(q.s,q.risk):'#888'}">${q?q.s:'—'}</b></div>`;}).join('')}</div>`;
+    if(!I)body=strip+'<p>ამ დღისთვის საათობრივი მონაცემი არასაკმარისია.</p>';
+    else body=strip+`<div class="panel hero"><b>${dn(I.date,{weekday:'long',day:'numeric',month:'long'})} ${moon(new Date(I.date+'T12:00'))}</b>
+      <div class="hg">${gauge(I.s,LBL(I.s,I.risk))}<div class="meta"><div>🍽 საუკეთესო საათები: <b>${I.best}</b></div><div>🎣 ${esc(DB[x].bait)}</div>${I.risk?'<div style="color:#FF5B64">⚠️ ძლიერი ქარი ან ჭექა-ქუხილი: უსაფრთხოების რისკი</div>':''}</div></div>
+      <div class="band">${I.a.map((s,j)=>`<i title="${String(j).padStart(2,'0')}:00 — ${s==null?'—':s}" style="background:${s==null?'#333':COL(s,false)}"></i>`).join('')}</div><div class="lab"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${legend}</div>
+      <div class="panel"><b>ამინდი</b>${[['🌡 ტემპერატურა',Math.round(I.tmin)+'° … '+Math.round(I.tmax)+'°'],['⏲ წნევის ცვლილება დღის განმავლობაში',I.dp==null?'—':(I.dp>0?'+':'')+I.dp+' hPa'],['💨 ქარი',I.wind==null?'—':I.wind.toFixed(1)+' მ/წმ (მაქს. '+I.wmax.toFixed(1)+')'],['☁️ ღრუბლიანობა',I.cloud==null?'—':Math.round(I.cloud)+'%'],['☔ ნალექი',I.rain==null?'—':I.rain+' მმ'],['🌅 მზე',I.sr+' → '+I.ss],['🌊 წყლის ტემპ.','მიუწვდომელია']].map(([a,b])=>`<div class="kv"><span>${a}</span><span>${b}</span></div>`).join('')}</div>
+      <div class="panel"><b>სახეობები ამ დღეს</b>${al.l.map(y=>{const q=dayInfo(w,y,d);return `<div class="kv"><span>${esc(FISH[y][0])}</span><b style="color:${q?COL(q.s,q.risk):'#888'}">${q?q.s:'—'}</b></div>`;}).join('')}</div>`+linkPanel(x);
+  }else if(cal.mode==='week'){
+    const rows=[0,1,2,3,4,5,6].filter(o=>w.daily.time[td+o]).map(o=>({o,I:dayInfo(w,x,td+o)})).filter(r=>r.I),bst=rows.reduce((b,r)=>!b||r.I.s>b.I.s?r:b,null);
+    body=`<div class="panel">${rows.map(r=>`<div class="day" data-cd="${r.o}" data-cm="day" style="grid-template-columns:62px 30px 1fr auto;cursor:pointer"><span>${dn(r.I.date,{weekday:'short',day:'numeric'})}</span><span>${ico(r.I.code)}</span><small>${Math.round(r.I.tmin)}°/${Math.round(r.I.tmax)}° · 💨${r.I.wind==null?'—':r.I.wind.toFixed(0)} · ☔${r.I.rain??'—'} · 🍽${r.I.best}</small><b style="background:${COL(r.I.s,r.I.risk)};color:#03140c;border-radius:12px;padding:2px 10px">${r.I.s}${bst&&bst.o===r.o?' ★':''}</b></div>`).join('')}</div>
+    ${bst?`<div class="panel"><b>★ საუკეთესო დღე: ${dn(bst.I.date,{weekday:'long',day:'numeric',month:'long'})}</b><small>${bst.I.s}/100 · ${LBL(bst.I.s,bst.I.risk)} · საუკეთესო საათები ${bst.I.best}</small></div>`:''}${legend}`+linkPanel(x);
+  }else{
+    const now=new Date(),M=new Date(now.getFullYear(),now.getMonth()+cal.mo,1),n=new Date(M.getFullYear(),M.getMonth()+1,0).getDate(),off=(M.getDay()+6)%7,mn=M.getMonth()+1;
+    const inS=FISH[x][3].includes(mn);let cells='',real=[];
+    for(let d=1;d<=n;d++){const iso=M.getFullYear()+'-'+String(mn).padStart(2,'0')+'-'+String(d).padStart(2,'0'),di=w.daily.time.indexOf(iso),I=di>=td&&di>=0?dayInfo(w,x,di):null;
+      const s=I?I.s:(FISH[x][3].includes(mn)?55:22);if(I)real.push({d,I});
+      cells+=`<div ${I?`data-cd="${di-td}" data-cm="day"`:''} style="background:${COL(s,I&&I.risk)};opacity:${I?1:.45};color:#03140c;border-radius:10px;padding:4px 0;text-align:center;font-size:13px;min-height:44px">${d}<br><small style="color:#03140c;font-size:11px">${moon(new Date(iso+'T12:00'))}</small></div>`;}
+    const bests=[...real].sort((a,b)=>b.I.s-a.I.s).slice(0,3);
+    body=`<div class="row"><button data-cmo="-1">‹</button><b style="text-align:center">${M.toLocaleDateString('ka-GE',{month:'long',year:'numeric'})}</b><button data-cmo="1">›</button></div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;font-size:12px;text-align:center;color:var(--mute)">${['ორ','სა','ოთ','ხუ','პა','შა','კვ'].map(s=>`<span>${s}</span>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px">${'<span></span>'.repeat(off)}${cells}</div>${legend}
+    <small>სრული ფერი — რეალური ამინდის პროგნოზი (მხოლოდ ~7 დღე). გაფერმკრთალებული დღეები — მხოლოდ სეზონური შეფასება (სანდოობა დაბალია), რადგან შორეული ამინდი რეალურად ცნობილი არ არის.</small>
+    <div class="panel"><b>${esc(FISH[x][0])} — ${inS?'აქტიური სეზონი':'არააქტიური სეზონი'} ამ თვეში</b>${bests.length?'<small>საუკეთესო დღეები პროგნოზით: '+bests.map(b=>b.d+' ('+b.I.s+')').join(', ')+'</small>':'<small>ამ თვეში პროგნოზირებადი დღეები არ არის.</small>'}</div>
+    <div class="panel"><b>სახეობების პროგნოზი</b>${al.l.map(y=>{const rs=[];for(const r of real){const q=dayInfo(w,y,td+(w.daily.time.indexOf(r.I.date)-td));if(q)rs.push(q.s);}const av=rs.length?Math.round(rs.reduce((p,q)=>p+q,0)/rs.length):null;return `<div class="kv"><span>${esc(FISH[y][0])} · ${FISH[y][3].includes(mn)?'სეზონზეა':'არასეზონზე'}</span><b style="color:${av==null?'#888':COL(av,false)}">${av==null?'—':av}</b></div>`;}).join('')}<small>რიცხვი — საშუალო ქულა პროგნოზის დღეებზე.</small></div>`;
+  }
+  B.innerHTML=head+body+`<small>მონაცემი: Open-Meteo. განახლდა: ${here.at||'—'} · ქულაში არ შედის მთვარე და წყლის ტემპერატურა (საინფორმაციოა/მიუწვდომელია). ქულა პროგნოზია და არა დაჭერის გარანტია.</small>`;
+  const S=LS('fc_ntfset',{}),nm=[['tom','ხვალ კარგი სათევზაო პირობებია'],['feed','დაიწყო საუკეთესო კვების პერიოდი'],['rise','არჩეული თევზის აქტივობა გაიზარდა'],['wx','ამინდი მკვეთრად შეიცვალა (წნევა)'],['storm','მოსალოდნელია ძლიერი ქარი ან წვიმა']];
+  B.insertAdjacentHTML('beforeend',`<div class="panel"><b>🔔 შეტყობინებები</b>${nm.map(([a,b])=>`<label class="kv" style="cursor:pointer"><span>${b}</span><input type="checkbox" data-nt="${a}" ${S[a]?'checked':''} style="min-height:auto;width:22px;height:22px"></label>`).join('')}<small>${nOn?'სისტემური შეტყობინებები ჩართულია.':'სისტემური შეტყობინებები გამორთულია (მენიუ → 🔔) — ახლა გაფრთხილება აპში გამოჩნდება. მუშაობს ღია აპში.'}</small></div>`);
+  calSave();
+}
+/* ---------- შეტყობინებების შემოწმება ---------- */
+function ntfCheck(){
+  const S=LS('fc_ntfset',{}),w=here&&here.w;if(!w||!Object.values(S).some(Boolean))return;
+  const al=allowed();if(!al.l.includes(cal.sp))cal.sp=al.l[0];const x=cal.sp,i=nowIndex(w),td=w.daily.time.indexOf(w.current.time.slice(0,10)),sent=LS('fc_nsent',{}),hr=w.current.time.slice(0,13),dt=w.current.time.slice(0,10);
+  const fire=(key,msg)=>{if(sent[key])return;sent[key]=Date.now();for(const q in sent)if(Date.now()-sent[q]>3*864e5)delete sent[q];LW('fc_nsent',sent);if(nOn)notify(msg);else toast('🔔 '+msg);};
+  const nm=esc(FISH[x][0]),h=w.hourly;
+  if(S.tom){const q=dayInfo(w,x,td+1);if(q&&q.s>=60&&!q.risk)fire('tom'+dt,`ხვალ კარგი პირობებია (${FISH[x][0]}): ${q.s}/100, საუკეთესო დრო ${q.best}`);}
+  if(S.feed){const W=wf(x,()=>win(w));if(W&&W.a===0&&W.m>=55)fire('feed'+hr,`დაიწყო საუკეთესო კვების პერიოდი: ${FISH[x][0]} (${W.txt})`);}
+  if(S.rise){const a=hs(w,x,i),b=hs(w,x,i-3);if(a&&b&&a.s-b.s>=12&&a.s>=55)fire('rise'+x+hr,`${FISH[x][0]}: აქტივობა გაიზარდა ${b.s} → ${a.s}`);}
+  if(S.wx&&h.pressure_msl[i]!=null&&h.pressure_msl[i-3]!=null&&Math.abs(h.pressure_msl[i]-h.pressure_msl[i-3])>=3)fire('wx'+hr.slice(0,10)+Math.floor(+hr.slice(11)/6),'ამინდი შეიცვალა: წნევა მკვეთრად იცვლება (3 სთ-ში ≥3 hPa)');
+  if(S.storm){let r=null;for(let j=i;j<i+6;j++){if((h.wind_speed_10m[j]||0)>=10)r='ძლიერი ქარი';else if((h.precipitation_probability[j]||0)>=70)r=r||'წვიმა';}if(r)fire('st'+hr.slice(0,10)+Math.floor(+hr.slice(11)/6),'მოსალოდნელია '+r+' მომდევნო 6 საათში');}
+}
+/* ---------- ინტეგრაცია ---------- */
+const sty=document.createElement('style');sty.textContent='.kn:active{transform:scale(.98)}#calbody .day{cursor:pointer}';document.head.appendChild(sty);
+$('#nav').insertAdjacentHTML('beforebegin',`<section id="knots"><div class="hdr"><button data-go="menu" aria-label="უკან">←</button><h1>კვანძების სახელმძღვანელო</h1></div><div id="kbody"></div></section><section id="fcal"><div class="hdr"><button data-go="menu" aria-label="უკან">←</button><h1>სათევზაო კალენდარი</h1></div><div id="calbody"></div></section>`);
+$('.mg').insertAdjacentHTML('beforeend','<button class="mt" data-go="fcal"><b>📅</b>პრო კალენდარი<small>დღე · კვირა · თვე</small></button><button class="mt" data-go="knots"><b>🪢</b>კვანძების სახელმძღვანელო<small>8 კვანძი · ძებნა</small></button>');
+const _g=go;go=function(id){_g(id);if(id==='fcal')calRender();if(id==='knots'){kopen=null;kRender();}};
+const _d=dash;dash=function(){_d();try{if($('#fcal').classList.contains('on'))calRender();ntfCheck();}catch(e){}};
+document.addEventListener('click',e=>{
+  const t=e.target;let b;
+  if((b=t.closest('[data-kopen]'))){kopen=b.dataset.kopen;kRender();scrollTo(0,0);return;}
+  if(t.closest('#kback')){kopen=null;kRender();return;}
+  if((b=t.closest('#kfav'))){const f=kfav(),i=f.indexOf(b.dataset.k);i<0?f.push(b.dataset.k):f.splice(i,1);LW('fc_kfav',f);kRender();return;}
+  if((b=t.closest('[data-kc]'))){kc=b.dataset.kc;kRender();return;}
+  if((b=t.closest('#kvsave'))){const v=LS('fc_kvid',{});v[b.dataset.k]=$('#kvurl').value.trim();LW('fc_kvid',v);kRender();toast('ვიდეო შენახულია');return;}
+  if((b=t.closest('[data-kgo]'))){go('knots');kopen=b.dataset.kgo;kRender();scrollTo(0,0);return;}
+  if((b=t.closest('[data-csp]'))){cal.sp=+b.dataset.csp;calRender();return;}
+  if((b=t.closest('[data-cmo]'))){cal.mo=Math.max(-0,Math.min(1,cal.mo+ +b.dataset.cmo));calRender();return;}
+  if((b=t.closest('[data-cd]'))&&b.closest('#calbody')){cal.day=+b.dataset.cd;if(b.dataset.cm)cal.mode=b.dataset.cm;calRender();return;}
+  if((b=t.closest('[data-cm]'))){cal.mode=b.dataset.cm;calRender();}
+});
+document.addEventListener('input',e=>{if(e.target.id==='ksq'){kq=e.target.value;const p=e.target.selectionStart;kRender();const n=$('#ksq');n.focus();try{n.setSelectionRange(p,p);}catch(x){}}});
+document.addEventListener('change',e=>{const t=e.target.closest&&e.target.closest('[data-nt]');if(t){const S=LS('fc_ntfset',{});S[t.dataset.nt]=t.checked;LW('fc_ntfset',S);if(t.checked)ntfCheck();}});
+})();
+</script>
+<script>/* ===== v10: მონტაჟები და საკვები ნარევები ===== */
+(function(){
+const LS=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}};
+const LW=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){toast('ვერ შეინახა: მეხსიერება გავსებულია');return false;}};
+const RC=[['carp','🐟 კობრის მონტაჟები'],['crucian','კარასის მონტაჟები'],['feeder','ფიდერის მონტაჟები'],['float','მცურავის მონტაჟები'],['bottom','ფსკერული მონტაჟები'],['pred','მტაცებელზე მონტაჟები'],['spin','სპინინგის მონტაჟები']];
+const RN=Object.fromEntries(RC);RN.carp='კობრის მონტაჟები';
+const R=[
+{id:'r1',c:['carp','bottom'],n:'ჰაირ-რიგი (Hair Rig)',f:['კობრი','საზანი'],parts:[['line','მთავარი ძუა'],['stop','სტოპერი / მძივი'],['weight','ტვირთი'],['leader','ლიდერი'],['hook','კაუჭი'],['bait','ბოილი ან სიმინდი "თმაზე"']],
+ mat:'მონო ძუა, ფლუოროკარბონის ან დაწნული ლიდერი, კაუჭი, ბოილის ნემსი, სტოპერი, ტვირთი, ბოილი.',line:'მთავარი 0.30–0.35 მმ მონო; ლიდერი 0.22–0.28 მმ, 15–25 სმ.',hook:'№ 6–8 (მაღალი ნომერი = პატარა კაუჭი)',wt:'ფსკერული ტვირთი 60–120 გ — მანძილისა და დინების მიხედვით.',
+ steps:['ლიდერზე გააკეთე პეტლე ბოილის გასაყრელად (≈2 სმ კაუჭის უკან).','ბოილი ნემსით გაუყარე პეტლეში და სტოპერით დააფიქსირე.','კაუჭი მიაბი Knotless Knot-ით ან Uni-თი ისე, რომ ბოილი კაუჭს ტუჩზე არ ეფარებოდეს.','ლიდერი მიაბი ტრიალას/სამაგრს და სამაგრი ტვირთს.','გამოსცადე: ლიდერი თავისუფლად უნდა ეწყობოდეს ფსკერზე.'],
+ cond:'ტბა და წყალსაცავი, მდორე ფსკერი; წყალი >12°C.',pro:['ბოილი კაუჭს არ ფარავს, უკეთესი დაჭერა','ბევრი ვარიანტი'],con:['ბევრი წვრილი ნაწილია','ბალახიან ფსკერზე იხლართება']},
+{id:'r2',c:['carp','feeder'],n:'მეთოდ-ფიდერი (Method Feeder)',f:['კობრი','კარასი'],parts:[['line','მთავარი ძუა (დაწნული/მონო)'],['stop','ბუფერი'],['feeder','მეთოდ-კალათა'],['leader','მოკლე ლიდერი'],['hook','კაუჭი'],['bait','პელეტი / ბოილი']],
+ mat:'დაწნული ან მონო ძუა, მეთოდ-კალათა, ლიდერი, კაუჭი, ბუფერი, საკვები ნარევი.',line:'მთავარი 0.12–0.16 მმ დაწნული ან 0.25–0.30 მმ მონო; ლიდერი 0.20–0.25 მმ, 8–12 სმ.',hook:'№ 8–12',wt:'მეთოდ-კალათა 30–60 გ.',
+ steps:['კალათის ღეროზე ლიდერი ისე მიაბი, რომ კაუჭი კალათიდან ≈1 სმ-ით გამოჩნდეს.','ძუა კალათის ღეროში გაატარე და ბუფერი დააყენე.','კალათა ნარევით აავსე და სატყუარა ნარევში ჩაამაგრე.','მოტყორცნე ერთსა და იმავე წერტილში (ძუაზე ნიშანი/კლიპსი).','10–15 წუთში შეამოწმე.'],
+ cond:'ტბა და წყალსაცავი; კობრისა და კარასის აქტიური პერიოდი; ზუსტი საკვები ადგილი.',pro:['ზუსტად ერთ წერტილში საკვები და სატყუარა','მოკლე ლიდერი ნაკლებად იხლართება'],con:['უფრო ძვირი აღჭურვილობა','ძლიერ დინებაში ნაკლებად ეფექტურია']},
+{id:'r3',c:['crucian','bottom'],n:'მსუბუქი ფსკერული (Ledger)',f:['კარასი','კარჩხანა'],parts:[['line','მთავარი ძუა'],['weight','ზეთისხილისებრი ტვირთი'],['swivel','სამაგრი'],['leader','წვრილი ლიდერი'],['hook','კაუჭი'],['bait','ჭია / სიმინდი']],
+ mat:'მონო ძუა, მცურავი-გარეშე ტვირთი, სამაგრი, ლიდერი, წვრილი კაუჭი.',line:'მთავარი 0.18–0.22 მმ; ლიდერი 0.12–0.14 მმ, 15–30 სმ.',hook:'№ 12–16',wt:'10–20 გ.',
+ steps:['მთავარ ძუაზე ტვირთი სრიალა გაატარე.','სამაგრი მიაბი და ტვირთის გასვლა ძუაზე შეზღუდე.','ლიდერი მიაბი სამაგრზე და კაუჭი ლიდერზე.','ამოარჩიე ტვირთი ისე, რომ ფსკერზე მშვიდად იწვეს.'],
+ cond:'ტბორი და მდორე წყალი, თბილი სეზონი.',pro:['ძალიან მარტივია','მგრძნობიარეა'],con:['ძლიერ ქარში/დინებაში ცუდია']},
+{id:'r4',c:['crucian','float'],n:'მსუბუქი მცურავი',f:['კარასი','კარჩხანა'],parts:[['line','მთავარი ძუა'],['float','მცურავი'],['weight','მცირე ტვირთები (სპლიტ-შოტი)'],['leader','ლიდერი'],['hook','კაუჭი'],['bait','ჭია / ცომი']],
+ mat:'მცურავი 1–3 გ, სპლიტ-შოტი, მონო ძუა, წვრილი კაუჭი.',line:'მთავარი 0.16–0.20 მმ; ლიდერი 0.12 მმ, 20–30 სმ.',hook:'№ 14–18',wt:'მცურავის ტვირთი 1–3 გ.',
+ steps:['მცურავი მიამაგრე ორი სტოპერით სასურველ სიღრმეზე.','ტვირთები განაწილე: მთავარი ქვემოთ, მცირე კაუჭთან.','ლიდერი კაუჭით მიაბი.','მცურავის ანტენა წყლის ზედაპირზე უნდა დარჩეს.'],
+ cond:'მდორე, ახლო ნაპირი, თბილი სეზონი.',pro:['ზუსტი სიღრმე','ნაკბენი კარგად ჩანს'],con:['ქარში ნაკლებად ეფექტურია']},
+{id:'r5',c:['feeder'],n:'პატერნოსტერი-ფიდერი',f:['კარასი','კობრი','ქორჭილა'],parts:[['line','მთავარი ძუა'],['swivel','სამაგრი'],['leader','გვერდითი ლიდერი'],['hook','კაუჭი'],['feeder','კალათა ბოლოში']],
+ mat:'ფიდერის ძუა, კალათა, სამაგრი, ლიდერი, კაუჭი.',line:'მთავარი 0.12–0.14 მმ დაწნული ან 0.22 მმ მონო; ლიდერი 0.14–0.18 მმ, 30–60 სმ.',hook:'№ 10–14',wt:'კალათა 20–60 გ.',
+ steps:['კალათა მიაბი ძუის ბოლოში.','ძუაზე ≈40 სმ-ით მაღლა მიაბი გვერდითი ლიდერი.','კაუჭზე სატყუარა დადე და მოტყორცნე.','საკვებად ნარევი კალათაში მკვრივად ჩატკეპნე.'],
+ cond:'ტბა და წყალსაცავი, საშუალო მანძილი.',pro:['კარგი ბალანსი','ბევრი ადგილი გამოსადეგია'],con:['ლიდერი შეიძლება გაიხლართოს']},
+{id:'r6',c:['feeder','bottom'],n:'სრიალა ფიდერი (Running)',f:['კობრი','კარასი','კალმახი'],parts:[['line','მთავარი ძუა'],['swivel','სრიალა ბუფერი'],['feeder','კალათა'],['leader','გრძელი ლიდერი'],['hook','კაუჭი'],['bait','სატყუარა']],
+ mat:'დაწნული ძუა, სრიალა კალათა, ბუფერი, ლიდერი.',line:'მთავარი 0.10–0.14 მმ დაწნული; ლიდერი 0.16–0.20 მმ, 40–60 სმ.',hook:'№ 10–14',wt:'კალათა 30–80 გ (დინების მიხედვით).',
+ steps:['მთავარ ძუაზე კალათა სრიალა გაატარე.','ბუფერი დააყენე და ლიდერი სამაგრით მიაბი.','მოტყორცნე ზემოთ დინებაში და დაჭიმე ძუა.','კალათა დინებას აკმაყოფილებს და ნაკბენი ჩანს ანტენაზე.'],
+ cond:'მდინარე, საშუალო დინება.',pro:['თევზი წინააღმდეგობას ნაკლებად გრძნობს','კარგია დინებაზე'],con:['ძლიერ დინებაში მძიმე კალათა სჭირდება']},
+{id:'r7',c:['float','carp'],n:'სრიალა მცურავი',f:['კობრი','ქორჭილა','კარასი'],parts:[['line','მთავარი ძუა'],['stop','სტოპერი'],['float','სრიალა მცურავი'],['weight','ტვირთი'],['leader','ლიდერი'],['hook','კაუჭი']],
+ mat:'მცურავი 2–5 გ, სტოპერი, სპლიტ-შოტი, წვრილი ძუა.',line:'მთავარი 0.20 მმ; ლიდერი 0.16 მმ, 30–40 სმ.',hook:'№ 10–14',wt:'მცურავის ტვირთი 2–5 გ.',
+ steps:['მცურავი სრიალა გაატარე ძუაზე.','ზემოდან სტოპერი დააყენე სიღრმის შესაზღუდად.','ტვირთები ქვემოთ განაწილე.','ლიდერს კაუჭი მიაბი.','მოტყორცნე და გამოსცადე სიღრმე.'],
+ cond:'ტბა, ზომიერი ქარი; მაღალი სიღრმე.',pro:['სიღრმის სწრაფი ცვლა','გრძელი ტყორცნა'],con:['ძლიერ ქარში ცუდია']},
+{id:'r8',c:['bottom','pred'],n:'მძიმე ფსკერული (ლოქოსთვის)',f:['ლოქო'],parts:[['line','ძლიერი მთავარი ძუა'],['weight','მძიმე ტვირთი'],['swivel','ძლიერი სამაგრი'],['leader','სქელი ლიდერი'],['hook','მსხვილი კაუჭი'],['bait','ჭიების ბუჩქი / ცოცხალი თევზი']],
+ mat:'ძლიერი ძუა, მძიმე ტვირთი, ძლიერი სამაგრი, მსხვილი კაუჭი, სატყუარა.',line:'მთავარი 0.40–0.50 მმ მონო; ლიდერი 0.35–0.45 მმ, 40–60 სმ.',hook:'№ 1/0 – 4/0',wt:'80–200 გ.',
+ steps:['მძიმე ტვირთი სრიალა გაატარე.','ძლიერი სამაგრი მიაბი და ლიდერი სამაგრზე.','ძლიერ კაუჭზე სატყუარა მყარად დაამაგრე.','მოტყორცნე ღრმა ადგილას; ღამით ზარაკს ან ინდიკატორს იყენებენ.'],
+ cond:'ღრმა, თბილი წყალი, ღამე/შებინდება.',pro:['მძიმე თევზისთვის საიმედოა'],con:['მძიმე აღჭურვილობა','დიდ თევზზე უსაფრთხოება აუცილებელია']},
+{id:'r9',c:['pred','float'],n:'ცოცხალი სატყუარა მცურავით',f:['ქარიყლაპია','ქორჭილა'],parts:[['line','მთავარი ძუა'],['float','მცურავი'],['weight','სპლიტ-შოტი'],['steel','ფოლადის/სქელი ლიდერი'],['hook','კაუჭი'],['bait','ცოცხალი თევზუკა']],
+ mat:'მცურავი 5–15 გ, ფოლადის ან სქელი ფლუოროკარბონის ლიდერი, კაუჭი, ცოცხალი თევზუკა.',line:'მთავარი 0.25–0.30 მმ მონო ან 0.14 დაწნული; ლიდერი ფოლადი 20–30 სმ ან ფლუორო 0.60–0.80 მმ.',hook:'№ 2/0 – 4/0',wt:'მცურავი 5–15 გ.',
+ steps:['ლიდერს ორივე ბოლოში სამაგრი ან პეტლე მოუხადე.','კაუჭი თევზუკას ზურგის ფარფლთან ფრთხილად დაუმაგრე.','მცურავი სიღრმეზე დააყენე, ტვირთი კაუჭიდან 30 სმ-ზე.','ბალახთან და ნაპირთან მოტყორცნე.'],
+ cond:'ბალახიანი ნაპირი, გაზაფხული და შემოდგომა.',pro:['ბუნებრივი თამაში'],con:['ცოცხალი სატყუარა წესებით შეიძლება შეზღუდული იყოს — შეამოწმე ადგილობრივი წესები']},
+{id:'r10',c:['pred','spin'],n:'სპინინგი ფოლადის ლიდერით',f:['ქარიყლაპია'],parts:[['line','დაწნული ძუა'],['swivel','სამაგრი'],['steel','ფოლადის ლიდერი'],['lure','ვობლერი / ოსცილატორი']],
+ mat:'დაწნული ძუა 0.18–0.25 მმ, ფოლადის ან სქელი ფლუორო ლიდერი, სამაგრი.',line:'მთავარი დაწნული 0.18–0.25 მმ; ლიდერი ფოლადი 20–30 სმ.',hook:'სატყუარის ორიგინალი კაუჭები',wt:'სატყუარა 10–30 გ.',
+ steps:['ფოლადის ლიდერის ერთ ბოლოზე სამაგრი დააყენე.','მეორე ბოლოზე ჩამაგრებული ჩამკეტი სატყუარას დაუმაგრე.','დაწნული ძუა სამაგრს მიაბი Palomar-ით.','სატყუარა ნელა და შეუფერხებლად გამოატარე.'],
+ cond:'ბალახიანი და ღრმა წყალი.',pro:['კბილებისგან დაცულია'],con:['ფოლადი სატყუარის თამაშს ზღუდავს']},
+{id:'r11',c:['spin'],n:'დროპ-შოტი (Drop Shot)',f:['ქორჭილა'],parts:[['line','მთავარი ძუა'],['leader','ფლუორო ლიდერი'],['hook','ოფსეტური კაუჭი'],['bait','რბილი სატყუარა'],['weight','ტვირთი ბოლოში']],
+ mat:'დაწნული ან ფლუორო, ფლუორო ლიდერი, ოფსეტური კაუჭი, ტვირთი 5–14 გ, რბილი სატყუარა.',line:'მთავარი 0.08–0.12 მმ დაწნული; ლიდერი ფლუორო 0.18–0.22 მმ.',hook:'№ 2–4 ოფსეტური',wt:'5–14 გ.',
+ steps:['კაუჭი Palomar-ით მიაბი ისე, რომ ტვირთის მხარეს გრძელი ბოლო დარჩეს (20–40 სმ).','ბოლოში ტვირთი დაამაგრე.','რბილი სატყუარა კაუჭზე გაუყარე.','ფსკერზე ნელა ათამაშე სატყუარა ადგილზე.'],
+ cond:'ღრმა წყალი, ფსკერთან მდგარი თევზი.',pro:['სატყუარა ფსკერიდან მაღლა თამაშობს'],con:['ტექნიკა ვარჯიშს მოითხოვს']},
+{id:'r12',c:['spin','pred'],n:'ჯიგ-თავი',f:['ქარიყლაპია','ქორჭილა'],parts:[['line','დაწნული ძუა'],['leader','ფლუორო ლიდერი'],['hook','ჯიგ-თავი'],['bait','რბილი სატყუარა']],
+ mat:'დაწნული ძუა, ფლუორო ლიდერი, ჯიგ-თავები, რბილი სატყუარა.',line:'მთავარი 0.10–0.14 მმ დაწნული; ლიდერი ფლუორო 0.25–0.30 მმ, 40–60 სმ.',hook:'№ 1–2/0',wt:'ჯიგ-თავი 5–14 გ.',
+ steps:['ლიდერი ძუას Double Uni-თი ან FG-თი მიაბი.','ჯიგ-თავს ლიდერი მიაბი Loop Knot-ით.','რბილი სატყუარა თავზე გაუყარე ცენტრში.','ფსკერზე აიყვანე და ჩამოუშვი, პაუზებით.'],
+ cond:'ტბა და მდინარე, ყველა სეზონი.',pro:['უნივერსალური','მარტივი'],con:['ბევრ ხვრელიან ფსკერზე იკარგება']},
+{id:'r13',c:['spin'],n:'ტრიალა / ვობლერი',f:['კალმახი','ქორჭილა'],parts:[['line','მონო ძუა'],['swivel','სამაგრი'],['lure','ტრიალა / ვობლერი']],
+ mat:'მონო ძუა 0.14–0.18 მმ, სამაგრი, ტრიალა ან პატარა ვობლერი.',line:'მთავარი 0.14–0.18 მმ მონო.',hook:'სატყუარის ორიგინალი',wt:'სატყუარა 2–8 გ.',
+ steps:['ძუა სამაგრს Improved Clinch-ით მიაბი.','სამაგრზე ჩამკეტი და სატყუარა.','ზემოთ დინებაში მოტყორცნე და დინებასთან ერთად გამოატარე.'],
+ cond:'მდინარე, ცივი სუფთა წყალი.',pro:['მსუბუქი და სწრაფი','კარგია მობილური თევზაობისთვის'],con:['ღრმა წყალში ნაკლებად ეფექტურია']}];
+const RB=Object.fromEntries(R.map(r=>[r.id,r]));
+const SPN=['კობრი','კარასი','კალმახი','ქარიყლაპია','ქორჭილა','ლოქო'],MET=[['feeder','ფიდერი'],['bottom','ფსკერული'],['float','მცურავი'],['spin','სპინინგი']];
+const RMAP={0:{feeder:'r2',bottom:'r1',float:'r7'},1:{feeder:'r5',bottom:'r3',float:'r4'},2:{spin:'r13',feeder:'r6',float:'r7'},3:{spin:'r10',float:'r9'},4:{spin:'r11',feeder:'r5',float:'r7',bottom:'r3'},5:{bottom:'r8',spin:null}};
+/* რეცეპტები: რაოდენობა გრამებში 1 კგ მშრალ ნარევზე */
+const CC=[['carp','კობრისთვის'],['crucian','კარასისთვის'],['feeder','ფიდერისთვის'],['river','მდინარისთვის'],['lake','ტბისთვის'],['cold','ცივი წყლისთვის'],['warm','თბილი წყლისთვის'],['big','მსხვილი თევზისთვის']];
+const T=[
+{id:'c1',n:'კობრის ტბის ნარევი',c:['carp','lake','warm'],f:'კობრი',ing:[['სუხარი (წვრილი)',300],['მზესუმზირის კოპტონი',200],['სიმინდის ფქვილი',200],['მოხარშული სიმინდის ბურღული',200],['შაქარი',50],['მარილი',5],['დაფქვილი კანაფი',45]],w:[550,'400 მლ დასაწყისში, დასვენების შემდეგ დანარჩენი 150 მლ'],fl:[['ვანილინი',1,'გ'],['ანისის ზეთი',3,'მლ']],cons:'ბურთად იკრიბება და წყალში ნელა იშლება.',use:'ფიდერში ჩატკეპნე; საკვებ წერტილში 4–6 ბურთი ჩაყარე.',cond:'ტბა/წყალსაცავი, წყალი >16°C.'},
+{id:'c2',n:'კობრი მდინარეზე (მძიმე)',c:['carp','river','feeder'],f:'კობრი',ing:[['სუხარი',250],['მზესუმზირის კოპტონი',150],['სიმინდის ფქვილი',200],['თიხა (ფხვნილი)',150],['შვრიის ფანტელი (დაფქვილი)',150],['შაქარი',40],['მარილი',5],['დაფქვილი კანაფი',55]],w:[450,'ორ ეტაპად: 300 მლ და 150 მლ 10 წუთის შემდეგ'],fl:[['ვანილინი',1,'გ'],['თაფლი',20,'გ']],cons:'მკვრივი, თიხისებრი; დინებაში ნელა იშლება.',use:'დიდი სრიალა ფიდერი, მკვრივად ჩატკეპნილი.',cond:'მდინარე, საშუალო დინება.'},
+{id:'c3',n:'კარასის ტბის ნარევი',c:['crucian','lake','warm'],f:'კარასი',ing:[['ბისკვიტის ნამცეცი',300],['სუხარი',250],['მზესუმზირის კოპტონი',150],['სიმინდის ფქვილი',150],['შაქარი',80],['დაფქვილი კანაფი',70]],w:[500,'400 მლ დასაწყისში, 100 მლ 10 წუთის შემდეგ'],fl:[['ვანილინი',1,'გ'],['თაფლი',20,'გ']],cons:'ფხვიერი-ბურთი; წყალში საშუალოდ იშლება.',use:'მცირე წილებით ჩააგდე ხშირად (თითო 1–2 ბურთი).',cond:'ტბა/ტბორი, თბილი წყალი.'},
+{id:'c4',n:'უნივერსალური ფიდერის ნარევი',c:['feeder','lake','river'],f:'კობრი, კარასი, ქორჭილა',ing:[['სუხარი',300],['სიმინდის ფქვილი',150],['მზესუმზირის კოპტონი',200],['ბისკვიტის ნამცეცი',200],['შაქარი',40],['მარილი',5],['დაფქვილი კანაფი',105]],w:[500,'350 მლ + 150 მლ ორ ეტაპად'],fl:[['ვანილინი',1,'გ'],['ანისის ზეთი',2,'მლ']],cons:'მძიმე, ხელის მოჭერით ბურთი შენარჩუნდეს.',use:'კალათა სრულად აავსე; სატყუარა ზემოდან ჩამაგრე.',cond:'ტბა და ნელი მდინარე.'},
+{id:'c5',n:'მდინარის მძიმე ნარევი',c:['river','feeder','big'],f:'კობრი, ლოქო (საკვებ ადგილზე)',ing:[['სუხარი',200],['თიხა (ფხვნილი)',250],['სიმინდის ფქვილი',200],['მზესუმზირის კოპტონი',150],['შვრიის ფანტელი (დაფქვილი)',150],['მარილი',5],['შაქარი',45]],w:[400,'ორ ეტაპად: 280 + 120 მლ'],fl:[['ვანილინი',1,'გ']],cons:'ძალიან მკვრივი, მჭიდრო ბურთი.',use:'სრიალა ფიდერი ან ხელით ჩაყრა ზემოთ დინებაში.',cond:'მდინარე, ძლიერი დინება.'},
+{id:'c6',n:'ცივი წყლის ნარევი',c:['cold','lake','river','crucian'],f:'კარასი, კობრი',ing:[['სუხარი',350],['ბისკვიტის ნამცეცი',300],['მზესუმზირის კოპტონი',150],['ხორბლის ქატო',150],['სიმინდის ფქვილი',50]],w:[500,'400 მლ + 100 მლ 10 წუთის შემდეგ'],fl:[['ვანილინი',0.5,'გ']],cons:'წვრილი, ფხვიერი, მუქი ფერის.',use:'ძალიან მცირე წილებით, კალათა ნაკლებად აავსე.',cond:'წყალი <10°C; შაქარი და ძლიერი არომატი არ დაამატო.'},
+{id:'c7',n:'თბილი წყლის აქტიური ნარევი',c:['warm','lake','carp'],f:'კობრი, კარასი',ing:[['სუხარი',250],['მზესუმზირის კოპტონი',250],['სიმინდის ფქვილი',150],['მოხარშული ბურღული',200],['შაქარი',80],['მარილი',5],['დაფქვილი კანაფი',65]],w:[600,'420 მლ + 180 მლ ორ ეტაპად'],fl:[['ვანილინი',1,'გ'],['ანისის ზეთი',3,'მლ']],cons:'ფხვიერი-ბურთი, წყალში საშუალოდ იშლება.',use:'უფრო ბევრი ბურთი ჩააგდე, თევზი აქტიურია.',cond:'წყალი >18°C.'},
+{id:'c8',n:'მსხვილი თევზის ნარევი',c:['big','carp'],f:'კობრი, ლოქო',ing:[['მსხვილი სუხარი',250],['მზესუმზირის კოპტონი',200],['მსხვილი სიმინდის ფქვილი',250],['დაფქვილი ბარდა',150],['შაქარი',40],['მარილი',10],['დაფქვილი კანაფი',100]],w:[450,'315 მლ + 135 მლ ორ ეტაპად'],fl:[['ვანილინი',1,'გ']],cons:'მძიმე, მსხვილი ნაწილაკებით.',use:'მძიმე კალათა; ზემოდან ბოილი ან მსხვილი სატყუარა.',cond:'ტბა, თბილი სეზონი, მსხვილი თევზის ადგილები.'}];
+const TB=Object.fromEntries(T.map(t=>[t.id,t]));
+const STEPS=t=>['გაურიე მშრალი ინგრედიენტები ერთად.','არომატიზატორები წყლის პირველ წილში გახსენი.','წყალი დაამატე თანდათან: '+t.w[1]+'.','მოზილე ხელით და 10 წუთი დაასვენე.','თუ საჭიროა, გაცხრილე და დაარეგულირე კონსისტენცია.','გამოიყენე: '+t.use];
+/* ---------- დამხმარე ---------- */
+const fm=g=>g>=1000?(g/1000).toFixed(2)+' კგ':(Math.round(g*10)/10)+' გ';
+const kind=()=>{try{return window.FCAN&&window.FCAN()&&window.FCAN().kind;}catch(e){return null;}};
+const myr=()=>LS('fc_myrec',[]),fav=()=>LS('fc_mfav',[]),mlog=()=>LS('fc_mlog',[]);
+function dia(r){
+  const P=r.parts,H=28+P.length*46;let o=`<svg viewBox="0 0 320 ${H}" width="100%" role="img" aria-label="მონტაჟის სქემა">`;
+  P.forEach(([k,t],i)=>{const y=24+i*46,c='#35C8F5',g='#FFC34D';
+    if(i)o+=`<path d="M60 ${y-46+14}V${y-12}" stroke="${c}" stroke-width="2.5"/>`;
+    o+={line:`<path d="M60 ${y-10}V${y+14}" stroke="${c}" stroke-width="4"/>`,stop:`<rect x="54" y="${y-4}" width="12" height="9" rx="2" fill="${g}"/>`,swivel:`<circle cx="60" cy="${y-3}" r="5" fill="none" stroke="${g}" stroke-width="2.5"/><circle cx="60" cy="${y+6}" r="5" fill="none" stroke="${g}" stroke-width="2.5"/>`,feeder:`<rect x="44" y="${y-8}" width="32" height="22" rx="6" fill="#8CA83F" stroke="${g}"/>`,weight:`<ellipse cx="60" cy="${y+2}" rx="10" ry="8" fill="#6C7A89" stroke="${g}"/>`,float:`<rect x="53" y="${y-8}" width="14" height="22" rx="7" fill="#FF5B64" stroke="${g}"/>`,leader:`<path d="M60 ${y-10}V${y+14}" stroke="${g}" stroke-width="2" stroke-dasharray="4 3"/>`,steel:`<path d="M60 ${y-10}V${y+14}" stroke="#C9D3DB" stroke-width="3"/>`,hook:`<path d="M60 ${y-8}V${y+6}Q60 ${y+16} 50 ${y+12}" fill="none" stroke="#C9D3DB" stroke-width="3"/>`,bait:`<circle cx="60" cy="${y+2}" r="9" fill="#C79A3B"/>`,lure:`<path d="M48 ${y+2}C54 ${y-8} 70 ${y-8} 74 ${y+2} 70 ${y+12} 54 ${y+12} 48 ${y+2}Z" fill="#00D878"/>`}[k]||'';
+    o+=`<text x="96" y="${y+6}" fill="#F2F7FC" font-size="13" font-family="sans-serif">${esc(t)}</text>`;});
+  return o+'</svg>';
+}
+function pick(sp,water,temp){
+  if(sp===3)return null;if(temp!=null&&temp<10&&sp!==5)return 'c6';
+  if(sp===0)return water==='river'?'c2':(temp!=null&&temp>=18?'c7':'c1');
+  if(sp===1)return water==='river'?'c4':'c3';if(sp===2)return 'c6';if(sp===4)return 'c4';if(sp===5)return 'c8';return 'c4';
+}
+function scaled(t,kg,fl){return {ing:t.ing.map(([n,g])=>[n,g*kg]),w:t.w[0]*kg,fl:t.fl.map(([n,a,u])=>[n,Math.round(a*kg*fl*10)/10,u])};}
+function recipeHTML(t,kg,fl,extra){
+  const S=scaled(t,kg,fl||1);
+  return `<h2 style="margin-top:4px">${esc(t.n)}</h2><small>${esc(t.f||'')} · ${(t.c||[]).map(c=>(CC.find(x=>x[0]===c)||[0,c])[1]).join(' · ')}</small>
+  <div class="panel"><b>🧮 ინგრედიენტები ${kg} კგ ნარევზე</b>${S.ing.map(([n,g])=>`<div class="kv"><span>${esc(n)}</span><b>${fm(g)}</b></div>`).join('')}<div class="kv"><span>💧 წყალი (სულ)</span><b>${Math.round(S.w)} მლ</b></div>${S.fl.map(([n,a,u])=>`<div class="kv"><span>🌿 ${esc(n)}</span><b>${a} ${u}</b></div>`).join('')}</div>
+  <div class="panel"><b>მომზადება</b>${(t.steps||STEPS(t)).map((s,i)=>`<div class="kv"><span><b>${i+1}.</b> ${esc(s)}</span></div>`).join('')}</div>
+  <div class="panel"><b>კონსისტენცია</b><p>${esc(t.cons)}</p><b>გამოყენება</b><p>${esc(t.use)}</p><b>პირობები</b><p>${esc(t.cond)}</p><small>საორიენტაციო რეცეპტი: შეარჩიე ადგილობრივი პირობებით და გამოსცადე მცირე რაოდენობით. დაჭერის გარანტიას არ იძლევა.</small></div>${extra||''}`;
+}
+function rigHTML(r){return `<h2 style="margin-top:4px">${esc(r.n)}</h2><small>${r.c.map(c=>RN[c]).join(' · ')} · ${r.f.join(', ')}</small>
+  <div class="panel"><b>🧩 სქემა</b>${dia(r)}</div>
+  <div class="panel"><b>საჭირო მასალები</b><p>${r.mat}</p><div class="kv"><span>ძუა</span><span style="text-align:right">${r.line}</span></div><div class="kv"><span>ნემსკავი</span><span>${r.hook}</span></div><div class="kv"><span>ტვირთი / კალათა</span><span style="text-align:right">${r.wt}</span></div></div>
+  <div class="panel"><b>აწყობა ეტაპობრივად</b>${r.steps.map((s,i)=>`<div class="kv"><span><b>${i+1}.</b> ${s}</span></div>`).join('')}</div>
+  <div class="panel"><b>რა პირობებში გამოიყენება</b><p>${r.cond}</p><b>რომელ თევზზეა</b><p>${r.f.join(', ')}</p></div>
+  <div class="panel"><b>უპირატესობები და ნაკლოვანებები</b>${r.pro.map(e=>`<div class="kv"><span>✅ ${e}</span></div>`).join('')}${r.con.map(e=>`<div class="kv"><span>⛔ ${e}</span></div>`).join('')}</div>`;}
+/* ---------- მდგომარეობა ---------- */
+let ST=Object.assign({tab:'rig',rc:'all',cc:'all',rid:null,tid:null,uid:null,kg:1,q:'',sp:0,wt:'lake',tmp:'',mt:'feeder'},LS('fc_mst',{}));
+ST.rid=ST.tid=ST.uid=null;ST.q='';
+const sv=()=>LW('fc_mst',{rc:ST.rc,cc:ST.cc,kg:ST.kg,sp:ST.sp,wt:ST.wt,tmp:ST.tmp,mt:ST.mt,tab:ST.tab});
+let PH='',CHAT=[];
+const star=id=>fav().includes(id)?'★':'☆';
+function logHTML(id){
+  const l=mlog().filter(x=>x.id===id);
+  return `<div class="panel"><b>📝 შეფასება და შედეგი</b><div class="row" id="rstars">${[1,2,3,4,5].map(n=>`<button class="chip" data-rs="${n}">${n}★</button>`).join('')}</div>
+  <textarea id="rnote" rows="3" placeholder="შედეგი: რა დაიჭირე, რა პირობებში…" style="width:100%;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:10px"></textarea>
+  <div class="row"><label class="btn" style="cursor:pointer">📷 ფოტო<input type="file" id="rph" accept="image/*" hidden></label><button class="primary" data-rsave="${id}" style="flex:2">💾 ჩაწერა</button></div><div id="rphv"></div>
+  ${l.map(x=>`<div class="kv" style="display:block"><b>${'★'.repeat(x.r||0)||'—'}</b> <small>${new Date(x.t).toLocaleString('ka-GE')}${x.p?' · '+esc(x.p):''}</small>${x.n?`<small style="color:var(--text)">${esc(x.n)}</small>`:''}${x.ph?`<img src="${x.ph}" alt="" style="width:100%;border-radius:12px;margin-top:6px">`:''}</div>`).join('')}</div>`;
+}
+let RT=0;
+function body(){
+  const B=$('#rbody');if(!B)return;const f=fav(),q=ST.q.trim().toLowerCase();
+  const tabs=[['rig','🎣 მონტაჟები'],['rec','🥣 რეცეპტები'],['cb','🧮 ნარევის კონსტრუქტორი'],['cr','🛠 მონტაჟის კონსტრუქტორი'],['ai','🤖 კონსულტანტი'],['fav','⭐ რჩეულები / ჩემი']];
+  $('#rtabs').innerHTML=tabs.map(([a,b])=>`<button class="chip${ST.tab===a?' sel':''}" data-rt="${a}">${b}</button>`).join('');
+  $('#rsq').style.display=['rig','rec','fav'].includes(ST.tab)?'':'none';
+  const rk=st=>(ST.tab==='rig'&&ST.rid)||(ST.tab==='rec'&&(ST.tid||ST.uid));
+  if(ST.tab==='rig'){
+    if(ST.rid){const r=RB[ST.rid];B.innerHTML=`<div class="row"><button data-rback="1">← სია</button><button data-rfav="${r.id}">${star(r.id)} რჩეული</button></div>`+rigHTML(r);return;}
+    const l=R.filter(r=>(ST.rc==='all'||r.c.includes(ST.rc))&&(!q||(r.n+r.f.join(' ')+r.mat+r.c.map(c=>RN[c]).join(' ')).toLowerCase().includes(q)));
+    B.innerHTML=`<div class="row" style="flex-wrap:nowrap;overflow-x:auto"><button class="chip${ST.rc==='all'?' sel':''}" data-rc="all">ყველა</button>${RC.map(([a,b])=>`<button class="chip${ST.rc===a?' sel':''}" data-rc="${a}">${RN[a]}</button>`).join('')}</div>`+
+      (l.map(r=>`<div class="panel" data-rid="${r.id}" style="cursor:pointer"><div style="display:flex;gap:10px"><div style="flex:0 0 90px">${dia({parts:r.parts.slice(0,4)})}</div><div style="min-width:0"><b>${esc(r.n)} ${f.includes(r.id)?'★':''}</b><small>${r.f.join(', ')}</small><small>${r.c.map(c=>RN[c]).join(' · ')}</small></div></div></div>`).join('')||'<div class="empty">🔍<p>ვერაფერი მოიძებნა.</p></div>');return;}
+  if(ST.tab==='rec'){
+    if(ST.tid){const t=TB[ST.tid];B.innerHTML=`<div class="row"><button data-rback="1">← სია</button><button data-rfav="${t.id}">${star(t.id)} რჩეული</button></div><div class="row">${[1,2,5].map(k=>`<button class="chip${ST.kg===k?' sel':''}" data-kg="${k}">${k} კგ</button>`).join('')}</div>`+recipeHTML(t,ST.kg,1,logHTML(t.id));return;}
+    const l=T.filter(t=>(ST.cc==='all'||t.c.includes(ST.cc))&&(!q||(t.n+t.f+t.ing.map(i=>i[0]).join(' ')+t.fl.map(i=>i[0]).join(' ')).toLowerCase().includes(q)));
+    B.innerHTML=`<div class="row" style="flex-wrap:nowrap;overflow-x:auto"><button class="chip${ST.cc==='all'?' sel':''}" data-cc="all">ყველა</button>${CC.map(([a,b])=>`<button class="chip${ST.cc===a?' sel':''}" data-cc="${a}">${b}</button>`).join('')}</div>`+
+      (l.map(t=>`<div class="panel" data-tid="${t.id}" style="cursor:pointer"><b>${esc(t.n)} ${f.includes(t.id)?'★':''}</b><small>${esc(t.f)} · ${t.c.map(c=>CC.find(x=>x[0]===c)[1]).join(' · ')}</small><small>${esc(t.cond)}</small></div>`).join('')||'<div class="empty">🔍<p>ვერაფერი მოიძებნა.</p></div>');return;}
+  if(ST.tab==='cb'){
+    const tmp=ST.tmp===''?null:+ST.tmp,id=pick(ST.sp,ST.wt,tmp),spin=ST.mt==='spin';
+    let out='';
+    if(spin||!id)out=`<div class="panel"><b>ნარევი არ არის საჭირო</b><p>${spin?'სპინინგზე საკვები ნარევი არ გამოიყენება.':'ამ სახეობისთვის (მტაცებელი) საკვები ნარევის რეცეპტი კატალოგში არ არის.'} ნახე „მონტაჟის კონსტრუქტორი“.</p></div>`;
+    else{const t=TB[id],fl=tmp!=null&&tmp<10?.5:1;out=`<div class="panel"><b>შერჩეული: ${esc(t.n)}</b><small>${tmp==null?'წყლის ტემპერატურა მითითებული არ არის: სტანდარტული დოზები.':tmp<10?'ცივი წყალი: არომატიზატორები 50%-ით შემცირებულია.':'ტემპერატურა გათვალისწინებულია რეცეპტის არჩევისას.'}${ST.mt==='float'?' მცურავისთვის ნარევი მცირე ბურთებით ჩაყარე.':''}</small></div>`+recipeHTML(t,ST.kg,fl)+`<div class="row"><button data-rfav="${t.id}">${star(t.id)} რჩეულებში</button><button data-rcopy="${t.id}" data-kg="${ST.kg}">💾 ჩემი რეცეპტი (${ST.kg} კგ)</button></div>`;}
+    B.innerHTML=`<div class="panel"><b>პარამეტრები</b><small>თევზი</small><div class="row" style="flex-wrap:wrap">${SPN.map((n,i)=>`<button class="chip${ST.sp===i?' sel':''}" data-bsp="${i}">${n}</button>`).join('')}</div>
+    <small>წყალსატევი</small><div class="row"><button class="chip${ST.wt==='lake'?' sel':''}" data-bwt="lake">ტბა</button><button class="chip${ST.wt==='river'?' sel':''}" data-bwt="river">მდინარე</button></div>
+    <small>მეთოდი</small><div class="row" style="flex-wrap:wrap">${MET.map(([a,b])=>`<button class="chip${ST.mt===a?' sel':''}" data-bmt="${a}">${b}</button>`).join('')}</div>
+    <small>წყლის ტემპერატურა °C (არასავალდებულო)</small><div class="row"><input id="rtmp" type="number" inputmode="decimal" min="0" max="35" value="${esc(ST.tmp)}" placeholder="მაგ. 14"></div>
+    <small>ნარევის რაოდენობა</small><div class="row" style="flex-wrap:wrap">${[1,2,5].map(k=>`<button class="chip${ST.kg===k?' sel':''}" data-kg="${k}">${k} კგ</button>`).join('')}<input id="rkg" type="number" inputmode="decimal" min="0.1" max="50" step="0.1" value="${ST.kg}" style="flex:1;min-width:80px"></div></div>`+out;return;}
+  if(ST.tab==='cr'){
+    const rid=RMAP[ST.sp]&&RMAP[ST.sp][ST.mt];let out;
+    if(!rid){const ok=Object.entries(RMAP[ST.sp]||{}).filter(([,v])=>v).map(([k])=>(MET.find(m=>m[0]===k)||[0,k])[1]);out=`<div class="panel"><b>ამ კომბინაციისთვის მონტაჟი კატალოგში არ არის</b><p>${SPN[ST.sp]}-სთვის ხელმისაწვდომია: ${ok.join(', ')||'—'}.</p></div>`;}
+    else out=rigHTML(RB[rid])+`<div class="row"><button data-rfav="${rid}">${star(rid)} რჩეული</button></div>`;
+    B.innerHTML=`<div class="panel"><b>თევზი და მეთოდი</b><div class="row" style="flex-wrap:wrap">${SPN.map((n,i)=>`<button class="chip${ST.sp===i?' sel':''}" data-bsp="${i}">${n}</button>`).join('')}</div><div class="row" style="flex-wrap:wrap">${MET.map(([a,b])=>`<button class="chip${ST.mt===a?' sel':''}" data-bmt="${a}">${b}</button>`).join('')}</div></div>`+out;return;}
+  if(ST.tab==='ai'){
+    B.innerHTML=`<div class="panel"><small>პასუხები ეფუძნება აპის ცნობარს და შენს პირობებს (ადგილი, წყლის ტიპი, ტემპერატურა, ამინდი). გარანტირებულ შედეგს არ ვაძლევ.</small>
+    <div class="row" style="flex-wrap:wrap">${['რომელი ნარევი გამოვიყენო ამ ტბაზე?','რა სატყუარა მოუხდება კარასს?','რა მონტაჟი ჯობია მდინარეზე?','როგორ შევცვალო ნარევი ცივ წყალში?'].map(s=>`<button class="chip" data-rq="${esc(s)}" style="white-space:normal;text-align:left">${s}</button>`).join('')}</div>
+    <div id="rmsgs" style="max-height:48vh;overflow-y:auto">${CHAT.map(m=>`<div class="b ${m[0]}">${m[1]}</div>`).join('')}</div>
+    <div class="row"><input id="rq" placeholder="დასვი შეკითხვა…" style="min-width:0"><button class="primary" id="rask" style="flex:0 0 64px;width:auto">➤</button></div></div>`;return;}
+  /* რჩეულები / ჩემი */
+  const items=f.map(id=>RB[id]?{id,n:RB[id].n,t:'მონტაჟი'}:TB[id]?{id,n:TB[id].n,t:'რეცეპტი'}:null).filter(Boolean).filter(x=>!q||x.n.toLowerCase().includes(q));
+  const mine=myr().filter(x=>!q||(x.n+x.f+x.ing.map(i=>i[0]).join(' ')).toLowerCase().includes(q));
+  B.innerHTML=`<div class="panel"><b>⭐ რჩეულები</b>${items.map(x=>`<div class="kv" data-${x.t==='მონტაჟი'?'rid':'tid'}="${x.id}" style="cursor:pointer"><span>${esc(x.n)}</span><small>${x.t}</small></div>`).join('')||'<small>რჩეულები ცარიელია.</small>'}</div>
+  <div class="panel"><b>🍳 ჩემი რეცეპტები</b>${mine.map(x=>`<div class="kv" data-uid="${x.id}" style="cursor:pointer"><span>${esc(x.n)}</span><small>${esc(x.f||'')}</small></div>`).join('')||'<small>ჯერ არ გაქვს.</small>'}</div>
+  <div class="panel"><b>➕ საკუთარი რეცეპტის დამატება</b><input id="unm" placeholder="სახელი" style="width:100%;margin:4px 0"><input id="ufh" placeholder="თევზი" style="width:100%;margin:4px 0">
+  <textarea id="uin" rows="5" placeholder="ინგრედიენტები, თითო ხაზზე: სახელი, გრამი (1 კგ-ზე)\nმაგ: სუხარი, 300" style="width:100%;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:10px"></textarea>
+  <textarea id="ust" rows="3" placeholder="მომზადება და შენიშვნები" style="width:100%;margin-top:6px;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:10px"></textarea>
+  <div class="row"><label class="btn" style="cursor:pointer">📷 ფოტო<input type="file" id="rph" accept="image/*" hidden></label><button class="primary" id="usave" style="flex:2">💾 შენახვა</button></div><div id="rphv"></div></div>`;
+}
+function userView(id){
+  const u=myr().find(x=>x.id===id);if(!u){ST.uid=null;return;}
+  const t={n:u.n,f:u.f,c:[],ing:u.ing,w:[u.water||0,u.steps||''],fl:[],cons:u.cons||'—',use:'—',cond:'—',steps:(u.steps||'მომზადების აღწერა არ არის.').split('\n').filter(Boolean)};
+  $('#rbody').innerHTML=`<div class="row"><button data-rback="1">← სია</button><button data-rdel="${u.id}">🗑 წაშლა</button></div><div class="row">${[1,2,5].map(k=>`<button class="chip${ST.kg===k?' sel':''}" data-kg="${k}" data-u="${u.id}">${k} კგ</button>`).join('')}</div>`+recipeHTML(t,ST.kg)+(u.ph?`<img src="${u.ph}" alt="" style="width:100%;border-radius:14px">`:'')+logHTML(u.id);
+}
+function render(){if(ST.tab==='fav'&&ST.uid)userView(ST.uid);else body();}
+/* ---------- კონსულტანტი ---------- */
+function ans(q){
+  const t=q.toLowerCase(),SP=[['კობრ|საზან',0],['კარას|კარჩხან',1],['კალმახ',2],['ქარიყლაპი',3],['ქორჭილ',4],['ლოქ',5]];
+  let sp=(SP.find(([r])=>new RegExp(r).test(t))||[])[1];if(sp==null)sp=LS('fc_cal2',{sp:0}).sp??0;if(sp>5)sp=0;
+  const k=kind(),water=/მდინარ/.test(t)?'river':/ტბ|წყალსაც/.test(t)?'lake':(k==='river'?'river':'lake'),tmp=ST.tmp===''?null:+ST.tmp;
+  const w=here&&here.w,c=w&&w.current,now=c?` ახლა: ჰაერი ${c.temperature_2m}°C, ქარი ${c.wind_speed_10m} მ/წმ, წნევა ${Math.round(c.pressure_msl)} hPa.`:'';
+  const wind=c&&c.wind_speed_10m>=8?' ძლიერი ქარია: აიღე უფრო მძიმე ტვირთი/კალათა და მცურავი ნაკლებად გამოიყენე.':'';
+  const lk=id=>`<button class="chip" data-tid="${id}">${esc(TB[id].n)}</button>`,rk=id=>`<button class="chip" data-rid="${id}">${esc(RB[id].n)}</button>`;
+  let a='';
+  if(/ცივ/.test(t)||/ცივი/.test(t)){const id='c6';a=`ცივ წყალში (<10°C) თევზი ნაკლებად აქტიურია, ამიტომ: ნარევი წვრილი და მუქი იყოს, შაქარი და ძლიერი არომატიზატორი ნაკლები (დოზა ≈50%), საკვები ძალიან მცირე წილებით, კაუჭი და სატყუარა პატარა.${now}<br>${lk(id)}`;}
+  else if(/სატყუარ/.test(t)){const m=new Date().getMonth()+1,ok=FISH[sp][3].includes(m);a=`${SPN[sp]}: აპის ცნობარით სატყუარად გამოიყენება — ${DB[sp].bait}. ამ თვეში ${ok?'სეზონზეა':'არასეზონზეა'} (${DB[sp].season}).${tmp!=null&&tmp<10?' წყალი ცივია: ნაკლები და მცირე ზომის სატყუარა.':''}${now}`;}
+  else if(/მონტაჟ/.test(t)){const o=water==='river'?{0:'r6',1:'r6',2:'r13',3:'r10',4:'r11',5:'r8'}[sp]:{0:'r1',1:'r4',2:'r7',3:'r9',4:'r12',5:'r8'}[sp];a=`${water==='river'?'მდინარეზე':'ტბაზე'} ${SPN[sp]}-სთვის ცნობარიდან ყველაზე შესაფერისია: <b>${esc(RB[o].n)}</b> — ${RB[o].cond}${water==='river'?' დინებაში მძიმე კალათა ან ტვირთი სჭირდება.':''}${wind}${now}<br>${rk(o)}`;}
+  else if(/ნარევ/.test(t)){const id=pick(sp,water,tmp);a=id?`${water==='river'?'მდინარეზე':'ტბაზე'} ${SPN[sp]}-სთვის რეცეპტებიდან: <b>${esc(TB[id].n)}</b> — ${TB[id].cond}${tmp==null?' წყლის ტემპერატურა მითითებული არ არის, ამიტომ სტანდარტულ რეცეპტს გირჩევ.':''}${now}<br>${lk(id)}`:`${SPN[sp]} მტაცებელია, საკვები ნარევი არ გამოიყენება. ნახე სპინინგის მონტაჟები.`;}
+  else if(typeof AI_URL!=='undefined'&&AI_URL&&typeof aiAsk==='function')return null;
+  else a='ეს კითხვა ჩემს ცნობარში არ მაქვს. სცადე: ნარევი, სატყუარა, მონტაჟი ან ცივი წყალი, თევზის სახელით.';
+  return a+'<br><small>ზოგადი ცნობარია, შედეგის გარანტიის გარეშე.</small>';
+}
+async function ask(q){
+  q=q.trim();if(!q)return;CHAT.push(['me',esc(q)]);let a=ans(q);
+  if(a==null){CHAT.push(['bot','…']);render();try{a=esc(await aiAsk(q));}catch(e){a='AI სერვისი ახლა მიუწვდომელია.';}CHAT.pop();}
+  CHAT.push(['bot',a]);render();const m=$('#rmsgs');if(m)m.scrollTop=m.scrollHeight;
+}
+/* ---------- ფოტო ---------- */
+function photo(file,cb){const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,800/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',.7));};im.onerror=()=>toast('ფოტო ვერ ჩაიტვირთა');im.src=fr.result;};fr.readAsDataURL(file);}
+/* ---------- ინტეგრაცია ---------- */
+$('#nav').insertAdjacentHTML('beforebegin','<section id="rigs"><div class="hdr"><button data-go="menu" aria-label="უკან">←</button><h1>მონტაჟები და საკვები ნარევები</h1></div><div class="row" id="rtabs" style="flex-wrap:nowrap;overflow-x:auto"></div><div class="row"><input id="rsq" placeholder="ძებნა: ინგრედიენტი, თევზი ან სახელი" style="min-width:0"></div><div id="rbody"></div></section>');
+$('.mg').insertAdjacentHTML('beforeend','<button class="mt" data-go="rigs"><b>🧵</b>მონტაჟები და საკვები ნარევები<small>კატალოგი · კონსტრუქტორი · AI</small></button>');
+const _g=go;go=function(id){_g(id);if(id==='rigs')render();};
+let RPH='';
+document.addEventListener('click',e=>{
+  const t=e.target;let b;if(!t.closest('#rigs'))return;
+  const set=(o,s)=>{Object.assign(ST,o);if(s)sv();render();};
+  if((b=t.closest('[data-rt]'))){ST.rid=ST.tid=ST.uid=null;ST.q='';$('#rsq').value='';return set({tab:b.dataset.rt},1);}
+  if(t.closest('[data-rback]'))return set({rid:null,tid:null,uid:null});
+  if((b=t.closest('[data-rc]')))return set({rc:b.dataset.rc},1);
+  if((b=t.closest('[data-cc]')))return set({cc:b.dataset.cc},1);
+  if((b=t.closest('[data-rid]'))){const x={rid:b.dataset.rid};if(ST.tab==='ai'||ST.tab==='fav')x.tab='rig';return set(x);}
+  if((b=t.closest('[data-tid]'))){const x={tid:b.dataset.tid};if(ST.tab==='ai'||ST.tab==='fav')x.tab='rec';return set(x);}
+  if((b=t.closest('[data-uid]')))return set({uid:b.dataset.uid});
+  if((b=t.closest('[data-kg]'))){const x={kg:+b.dataset.kg};sv();Object.assign(ST,x);return render();}
+  if((b=t.closest('[data-bsp]')))return set({sp:+b.dataset.bsp},1);
+  if((b=t.closest('[data-bwt]')))return set({wt:b.dataset.bwt},1);
+  if((b=t.closest('[data-bmt]')))return set({mt:b.dataset.bmt},1);
+  if((b=t.closest('[data-rfav]'))){const f=fav(),i=f.indexOf(b.dataset.rfav);i<0?f.push(b.dataset.rfav):f.splice(i,1);LW('fc_mfav',f);toast(i<0?'⭐ დაემატა რჩეულებში':'ამოიშალა რჩეულებიდან');return render();}
+  if((b=t.closest('[data-rcopy]'))){const tt=TB[b.dataset.rcopy],kg=+b.dataset.kg||1,m=myr();m.push({id:'u'+Date.now(),n:tt.n+' ('+kg+' კგ)',f:tt.f,ing:tt.ing.map(([n,g])=>[n,g]),water:tt.w[0],steps:STEPS(tt).join('\n'),cons:tt.cons,ph:''});if(LW('fc_myrec',m))toast('ჩემს რეცეპტებში შეინახა');return;}
+  if((b=t.closest('[data-rdel]'))){LW('fc_myrec',myr().filter(x=>x.id!==b.dataset.rdel));LW('fc_mfav',fav().filter(x=>x!==b.dataset.rdel));ST.uid=null;return render();}
+  if((b=t.closest('[data-rq]'))){return ask(b.dataset.rq);}
+  if(t.closest('#rask')){const i=$('#rq');const v=i.value;i.value='';return ask(v);}
+  if((b=t.closest('[data-rs]'))){RT=+b.dataset.rs;document.querySelectorAll('#rstars .chip').forEach(x=>x.classList.toggle('sel',+x.dataset.rs<=RT));return;}
+  if((b=t.closest('[data-rsave]'))){const l=mlog();l.unshift({id:b.dataset.rsave,r:RT,n:$('#rnote').value.trim(),ph:RPH,t:Date.now(),p:here&&here.name||''});if(LW('fc_mlog',l)){RT=0;RPH='';toast('შედეგი ჩაწერილია');render();}return;}
+  if(t.closest('#usave')){const nm=$('#unm').value.trim(),ing=$('#uin').value.split('\n').map(s=>s.split(/[,;]/)).filter(a=>a.length>=2&&+a[a.length-1]>0).map(a=>[a.slice(0,-1).join(',').trim(),+a[a.length-1]]);
+    if(!nm||!ing.length){toast('მიუთითე სახელი და ინგრედიენტები ("სახელი, გრამი")');return;}
+    const m=myr();m.push({id:'u'+Date.now(),n:nm,f:$('#ufh').value.trim(),ing,water:0,steps:$('#ust').value.trim(),cons:'—',ph:RPH});if(LW('fc_myrec',m)){RPH='';toast('რეცეპტი შეინახა');render();}return;}
+});
+document.addEventListener('input',e=>{if(e.target.id==='rsq'){ST.q=e.target.value;ST.rid=ST.tid=ST.uid=null;body();}});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='rtmp'){ST.tmp=t.value;sv();render();}
+  if(t.id==='rkg'){const v=Math.max(.1,Math.min(50,+t.value||1));ST.kg=Math.round(v*100)/100;sv();render();}
+  if(t.id==='rph'&&t.files[0])photo(t.files[0],d=>{RPH=d;const v=$('#rphv');if(v)v.innerHTML=`<img src="${d}" alt="" style="width:100%;border-radius:14px;margin-top:6px">`;});
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='rq'){const v=e.target.value;e.target.value='';ask(v);}});
 })();
 </script>
 </body>
