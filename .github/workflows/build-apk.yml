@@ -1,80 +1,30 @@
+name: Deploy to GitHub Pages
 
-      - name: Extract and build web application
-        shell: bash
-        run: |
-          set -e
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
-          echo "Checking repository..."
-          ls -lah
+permissions:
+  contents: read
+  pages: write
+  id-token: write
 
-          mkdir -p extracted
+concurrency:
+  group: pages
+  cancel-in-progress: true
 
-          # Extract project ZIP if present
-          if [ -f fishcast-github.zip ]; then
-            echo "Extracting fishcast-github.zip..."
-            unzip -oq fishcast-github.zip -d extracted
-          fi
-
-          # Find project package.json
-          PACKAGE=$(find . -not -path './.git/*' \
-            -not -path './node_modules/*' \
-            -not -path './extracted/node_modules/*' \
-            -name package.json -type f | head -n 1)
-
-          if [ -n "$PACKAGE" ]; then
-            PROJECT_DIR=$(dirname "$PACKAGE")
-          else
-            HTML=$(find . -not -path './.git/*' \
-              -not -path './node_modules/*' \
-              -name index.html -type f | head -n 1)
-
-            if [ -z "$HTML" ]; then
-              echo "ERROR: No index.html or package.json found"
-              find extracted -maxdepth 5 -type f | head -150
-              exit 1
-            fi
-
-            PROJECT_DIR=$(dirname "$HTML")
-          fi
-
-          echo "Project directory: $PROJECT_DIR"
-
-          # Build application if package.json exists
-          if [ -f "$PROJECT_DIR/package.json" ]; then
-            cd "$PROJECT_DIR"
-
-            if [ -f package-lock.json ]; then
-              npm ci
-            else
-              npm install
-            fi
-
-            if npm run | grep -q "build"; then
-              npm run build
-            fi
-
-            cd "$GITHUB_WORKSPACE"
-          fi
-
-          # Find generated web files
-          if [ -f "$PROJECT_DIR/dist/index.html" ]; then
-            WEB_DIR="$PROJECT_DIR/dist"
-          elif [ -f "$PROJECT_DIR/build/index.html" ]; then
-            WEB_DIR="$PROJECT_DIR/build"
-          elif [ -f "$PROJECT_DIR/www/index.html" ]; then
-            WEB_DIR="$PROJECT_DIR/www"
-          elif [ -f "$PROJECT_DIR/index.html" ]; then
-            WEB_DIR="$PROJECT_DIR"
-          else
-            echo "ERROR: Build did not produce index.html"
-            find "$PROJECT_DIR" -maxdepth 4 -name index.html
-            exit 1
-          fi
-
-          mkdir -p www
-          cp -a "$WEB_DIR"/. www/
-
-          test -f www/index.html
-
-          echo "SUCCESS: Web application prepared"
-          ls -lah www
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4
