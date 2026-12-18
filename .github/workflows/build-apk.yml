@@ -1,48 +1,47 @@
 
-name: Build FishCast AI APK
-
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      # 1. Download project
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      # 2. Setup Node.js
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      # 3. Setup Java
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      # 4. Find and build web application
-      - name: Build web application
+      - name: Extract and build web application
         shell: bash
         run: |
           set -e
 
-          echo "Checking project structure..."
-          ls -la
+          echo "Checking repository..."
+          ls -lah
 
-          if [ -f package.json ]; then
-            echo "Found package.json"
+          mkdir -p extracted
+
+          # Extract project ZIP if present
+          if [ -f fishcast-github.zip ]; then
+            echo "Extracting fishcast-github.zip..."
+            unzip -oq fishcast-github.zip -d extracted
+          fi
+
+          # Find project package.json
+          PACKAGE=$(find . -not -path './.git/*' \
+            -not -path './node_modules/*' \
+            -not -path './extracted/node_modules/*' \
+            -name package.json -type f | head -n 1)
+
+          if [ -n "$PACKAGE" ]; then
+            PROJECT_DIR=$(dirname "$PACKAGE")
+          else
+            HTML=$(find . -not -path './.git/*' \
+              -not -path './node_modules/*' \
+              -name index.html -type f | head -n 1)
+
+            if [ -z "$HTML" ]; then
+              echo "ERROR: No index.html or package.json found"
+              find extracted -maxdepth 5 -type f | head -150
+              exit 1
+            fi
+
+            PROJECT_DIR=$(dirname "$HTML")
+          fi
+
+          echo "Project directory: $PROJECT_DIR"
+
+          # Build application if package.json exists
+          if [ -f "$PROJECT_DIR/package.json" ]; then
+            cd "$PROJECT_DIR"
 
             if [ -f package-lock.json ]; then
               npm ci
@@ -52,136 +51,30 @@ jobs:
 
             if npm run | grep -q "build"; then
               npm run build
-            else
-              echo "No build script found"
-            fi
-          else
-            echo "No package.json found"
-          fi
-
-          # Find the actual web application
-          if [ -f dist/index.html ]; then
-            WEB_DIR="dist"
-          elif [ -f build/index.html ]; then
-            WEB_DIR="build"
-          elif [ -f www/index.html ]; then
-            WEB_DIR="www"
-          elif [ -f index.html ]; then
-            WEB_DIR="."
-          else
-            echo "Searching for index.html..."
-            FOUND=$(find . -not -path '*/node_modules/*' \
-              -not -path '*/.git/*' \
-              -name index.html -type f | head -n 1)
-
-            if [ -z "$FOUND" ]; then
-              echo "ERROR: index.html not found!"
-              find . -maxdepth 3 -type f | head -100
-              exit 1
             fi
 
-            WEB_DIR=$(dirname "$FOUND")
+            cd "$GITHUB_WORKSPACE"
           fi
 
-          echo "Using web directory: $WEB_DIR"
-
-          mkdir -p www
-
-          if [ "$WEB_DIR" != "www" ]; then
-            cp -a "$WEB_DIR"/. www/
-          fi
-
-          test -f www/index.html
-
-          echo "Web files prepared successfully"
-          ls -la www
-
-      # 5. Install Capacitor
-      - name: Install Capacitor
-        run: |
-          if [ ! -f package.json ]; then
-            npm init -y
-          fi
-
-          npm install @capacitor/core @capacitor/android
-          npm install --save-dev @capacitor/cli
-
-      # 6. Configure Capacitor
-      - name: Configure Capacitor
-        run: |
-          cat > capacitor.config.json <<'EOF'
-          {
-            "appId": "com.fishcast.ai",
-            "appName": "FishCast AI",
-            "webDir": "www",
-            "bundledWebRuntime": false,
-            "server": {
-              "androidScheme": "https"
-            }
-          }
-          EOF
-
-          npx cap add android
-
-      # 7. Configure Android permissions
-      - name: Configure GPS permissions
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          content = p.read_text()
-
-          permissions = [
-              "android.permission.INTERNET",
-              "android.permission.ACCESS_NETWORK_STATE",
-              "android.permission.ACCESS_COARSE_LOCATION",
-              "android.permission.ACCESS_FINE_LOCATION"
-          ]
-
-          for permission in permissions:
-              tag = f'<uses-permission android:name="{permission}" />'
-              if permission not in content:
-                  content = content.replace(
-                      "<application",
-                      tag + "\n    <application",
-                      1
-                  )
-
-          p.write_text(content)
-          print("Android permissions configured")
-          PY
-
-      # 8. Sync web files
-      - name: Sync Capacitor
-        run: |
-          npx cap sync android
-
-      # 9. Build APK
-      - name: Build Debug APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      # 10. Verify APK
-      - name: Verify APK
-        run: |
-          APK="android/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -f "$APK" ]; then
-            echo "APK was not generated!"
+          # Find generated web files
+          if [ -f "$PROJECT_DIR/dist/index.html" ]; then
+            WEB_DIR="$PROJECT_DIR/dist"
+          elif [ -f "$PROJECT_DIR/build/index.html" ]; then
+            WEB_DIR="$PROJECT_DIR/build"
+          elif [ -f "$PROJECT_DIR/www/index.html" ]; then
+            WEB_DIR="$PROJECT_DIR/www"
+          elif [ -f "$PROJECT_DIR/index.html" ]; then
+            WEB_DIR="$PROJECT_DIR"
+          else
+            echo "ERROR: Build did not produce index.html"
+            find "$PROJECT_DIR" -maxdepth 4 -name index.html
             exit 1
           fi
 
-          ls -lh "$APK"
-          echo "FishCast AI APK successfully created!"
+          mkdir -p www
+          cp -a "$WEB_DIR"/. www/
 
-      # 11. Upload APK
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: FishCast-AI-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+          test -f www/index.html
+
+          echo "SUCCESS: Web application prepared"
+          ls -lah www
