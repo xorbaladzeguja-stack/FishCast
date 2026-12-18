@@ -1,0 +1,77 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: |
+          npm init -y
+          npm i @capacitor/core@7 @capacitor/android@7 @capacitor/geolocation@7 @capacitor/local-notifications@7 leaflet@1.9.4 leaflet.markercluster@1.5.3
+          npm i -D @capacitor/cli@7 @capacitor/assets sharp
+
+      - name: Prepare www (offline Leaflet) and icon
+        run: |
+          node - <<'JS'
+          const fs=require('fs'),path=require('path'),sharp=require('sharp');
+          const cp=(a,b)=>{fs.mkdirSync(path.dirname(b),{recursive:true});fs.cpSync(a,b,{recursive:true});};
+          const L='node_modules/leaflet/dist',M='node_modules/leaflet.markercluster/dist';
+          cp(L+'/leaflet.js','www/vendor/leaflet.js');
+          cp(L+'/leaflet.css','www/vendor/leaflet.css');
+          cp(L+'/images','www/vendor/images');
+          for(const f of ['leaflet.markercluster.js','MarkerCluster.css','MarkerCluster.Default.css'])cp(M+'/'+f,'www/vendor/'+f);
+          let h=fs.readFileSync('index.html','utf8');
+          const map={'leaflet.min.css':'leaflet.css','leaflet.min.js':'leaflet.js','MarkerCluster.min.css':'MarkerCluster.css','MarkerCluster.Default.min.css':'MarkerCluster.Default.css','leaflet.markercluster.js':'leaflet.markercluster.js'};
+          let n=0;
+          for(const [k,v] of Object.entries(map))h=h.replace(new RegExp('https://cdnjs\\.cloudflare\\.com/ajax/libs/[^"]*/'+k.replace(/\./g,'\\.'),'g'),()=>{n++;return 'vendor/'+v;});
+          if(n!==5)throw new Error('expected 5 CDN refs, got '+n);
+          fs.writeFileSync('www/index.html',h);
+          fs.mkdirSync('assets',{recursive:true});
+          sharp('icon.svg',{density:300}).resize(1024,1024).png().toFile('assets/icon.png').then(()=>console.log('ok'));
+          JS
+
+      - name: Add Android platform
+        run: |
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "ge.fishcast.app",
+            "appName": "FishCast AI",
+            "webDir": "www",
+            "server": { "androidScheme": "https" }
+          }
+          EOF
+          npx cap add android
+          npx capacitor-assets generate --android --iconBackgroundColor '#061321' --iconBackgroundColorDark '#061321'
+          node - <<'JS'
+          const fs=require('fs');
+          const f='android/app/src/main/AndroidManifest.xml';
+          let x=fs.readFileSync(f,'utf8');
+          const p=['INTERNET','ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','POST_NOTIFICATIONS'];
+          const add=p.filter(n=>!x.includes('android.permission.'+n+'"')).map(n=>'    <uses-permission android:name="android.permission.'+n+'" />\n').join('');
+          if(add)x=x.replace('</manifest>',add+'</manifest>');
+          fs.writeFileSync(f,x);
+          JS
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fishcast-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
