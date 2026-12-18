@@ -1,77 +1,187 @@
-name: Build APK
+
+name: Build FishCast AI APK
+
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # 1. Download project
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Setup Node.js
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-java@v4
+
+      # 3. Setup Java
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
 
-      - name: Install dependencies
+      # 4. Find and build web application
+      - name: Build web application
+        shell: bash
         run: |
-          npm init -y
-          npm i @capacitor/core@7 @capacitor/android@7 @capacitor/geolocation@7 @capacitor/local-notifications@7 leaflet@1.9.4 leaflet.markercluster@1.5.3
-          npm i -D @capacitor/cli@7 @capacitor/assets sharp
+          set -e
 
-      - name: Prepare www (offline Leaflet) and icon
+          echo "Checking project structure..."
+          ls -la
+
+          if [ -f package.json ]; then
+            echo "Found package.json"
+
+            if [ -f package-lock.json ]; then
+              npm ci
+            else
+              npm install
+            fi
+
+            if npm run | grep -q "build"; then
+              npm run build
+            else
+              echo "No build script found"
+            fi
+          else
+            echo "No package.json found"
+          fi
+
+          # Find the actual web application
+          if [ -f dist/index.html ]; then
+            WEB_DIR="dist"
+          elif [ -f build/index.html ]; then
+            WEB_DIR="build"
+          elif [ -f www/index.html ]; then
+            WEB_DIR="www"
+          elif [ -f index.html ]; then
+            WEB_DIR="."
+          else
+            echo "Searching for index.html..."
+            FOUND=$(find . -not -path '*/node_modules/*' \
+              -not -path '*/.git/*' \
+              -name index.html -type f | head -n 1)
+
+            if [ -z "$FOUND" ]; then
+              echo "ERROR: index.html not found!"
+              find . -maxdepth 3 -type f | head -100
+              exit 1
+            fi
+
+            WEB_DIR=$(dirname "$FOUND")
+          fi
+
+          echo "Using web directory: $WEB_DIR"
+
+          mkdir -p www
+
+          if [ "$WEB_DIR" != "www" ]; then
+            cp -a "$WEB_DIR"/. www/
+          fi
+
+          test -f www/index.html
+
+          echo "Web files prepared successfully"
+          ls -la www
+
+      # 5. Install Capacitor
+      - name: Install Capacitor
         run: |
-          node - <<'JS'
-          const fs=require('fs'),path=require('path'),sharp=require('sharp');
-          const cp=(a,b)=>{fs.mkdirSync(path.dirname(b),{recursive:true});fs.cpSync(a,b,{recursive:true});};
-          const L='node_modules/leaflet/dist',M='node_modules/leaflet.markercluster/dist';
-          cp(L+'/leaflet.js','www/vendor/leaflet.js');
-          cp(L+'/leaflet.css','www/vendor/leaflet.css');
-          cp(L+'/images','www/vendor/images');
-          for(const f of ['leaflet.markercluster.js','MarkerCluster.css','MarkerCluster.Default.css'])cp(M+'/'+f,'www/vendor/'+f);
-          let h=fs.readFileSync('index.html','utf8');
-          const map={'leaflet.min.css':'leaflet.css','leaflet.min.js':'leaflet.js','MarkerCluster.min.css':'MarkerCluster.css','MarkerCluster.Default.min.css':'MarkerCluster.Default.css','leaflet.markercluster.js':'leaflet.markercluster.js'};
-          let n=0;
-          for(const [k,v] of Object.entries(map))h=h.replace(new RegExp('https://cdnjs\\.cloudflare\\.com/ajax/libs/[^"]*/'+k.replace(/\./g,'\\.'),'g'),()=>{n++;return 'vendor/'+v;});
-          if(n!==5)throw new Error('expected 5 CDN refs, got '+n);
-          fs.writeFileSync('www/index.html',h);
-          fs.mkdirSync('assets',{recursive:true});
-          sharp('icon.svg',{density:300}).resize(1024,1024).png().toFile('assets/icon.png').then(()=>console.log('ok'));
-          JS
+          if [ ! -f package.json ]; then
+            npm init -y
+          fi
 
-      - name: Add Android platform
+          npm install @capacitor/core @capacitor/android
+          npm install --save-dev @capacitor/cli
+
+      # 6. Configure Capacitor
+      - name: Configure Capacitor
         run: |
           cat > capacitor.config.json <<'EOF'
           {
-            "appId": "ge.fishcast.app",
+            "appId": "com.fishcast.ai",
             "appName": "FishCast AI",
             "webDir": "www",
-            "server": { "androidScheme": "https" }
+            "bundledWebRuntime": false,
+            "server": {
+              "androidScheme": "https"
+            }
           }
           EOF
+
           npx cap add android
-          npx capacitor-assets generate --android --iconBackgroundColor '#061321' --iconBackgroundColorDark '#061321'
-          node - <<'JS'
-          const fs=require('fs');
-          const f='android/app/src/main/AndroidManifest.xml';
-          let x=fs.readFileSync(f,'utf8');
-          const p=['INTERNET','ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','POST_NOTIFICATIONS'];
-          const add=p.filter(n=>!x.includes('android.permission.'+n+'"')).map(n=>'    <uses-permission android:name="android.permission.'+n+'" />\n').join('');
-          if(add)x=x.replace('</manifest>',add+'</manifest>');
-          fs.writeFileSync(f,x);
-          JS
+
+      # 7. Configure Android permissions
+      - name: Configure GPS permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          content = p.read_text()
+
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.ACCESS_FINE_LOCATION"
+          ]
+
+          for permission in permissions:
+              tag = f'<uses-permission android:name="{permission}" />'
+              if permission not in content:
+                  content = content.replace(
+                      "<application",
+                      tag + "\n    <application",
+                      1
+                  )
+
+          p.write_text(content)
+          print("Android permissions configured")
+          PY
+
+      # 8. Sync web files
+      - name: Sync Capacitor
+        run: |
           npx cap sync android
 
-      - name: Build debug APK
-        working-directory: android
+      # 9. Build APK
+      - name: Build Debug APK
         run: |
+          cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      # 10. Verify APK
+      - name: Verify APK
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "APK was not generated!"
+            exit 1
+          fi
+
+          ls -lh "$APK"
+          echo "FishCast AI APK successfully created!"
+
+      # 11. Upload APK
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: fishcast-apk
+          name: FishCast-AI-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
